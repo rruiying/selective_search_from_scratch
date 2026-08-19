@@ -140,3 +140,38 @@ def test_project_decisions_are_marked_in_the_config_file() -> None:
     assert "[PAPER]" in text
     assert "[PROJECT]" in text
     assert "orientation_span_degrees" in text
+
+
+# ----------------------------------------------------------------------
+# Phase 4: similarity strategy configuration
+# ----------------------------------------------------------------------
+
+
+def test_similarity_config_builds_a_valid_strategy() -> None:
+    """The configured terms must map onto a SimilarityStrategy unchanged."""
+    from selective_search.similarity import SimilarityStrategy
+
+    config = _load(SELECTIVE_SEARCH_CONFIG)["similarity"]
+    strategy = SimilarityStrategy(
+        color=config["color"],
+        texture=config["texture"],
+        size=config["size"],
+        fill=config["fill"],
+        paper=config["paper"],
+    )
+    assert strategy.active_terms
+    assert strategy.maximum == float(len(strategy.active_terms))
+
+
+def test_similarity_config_names_a_supported_paper() -> None:
+    from selective_search.similarity import PAPERS
+
+    config = _load(SELECTIVE_SEARCH_CONFIG)["similarity"]
+    assert config["paper"] in PAPERS
+
+
+def test_similarity_config_default_is_the_papers_full_combination() -> None:
+    """IJCV 2013 Sec. 5.1.2 favours combining as many diverse sources as possible."""
+    config = _load(SELECTIVE_SEARCH_CONFIG)["similarity"]
+    assert config["paper"] == "ijcv2013"
+    assert all(config[term] for term in ("color", "texture", "size", "fill"))

@@ -34,7 +34,8 @@ Image
 | 1. Graph-based initial segmentation | `segmentation/` | implemented + tested |
 | 2. Region representation + adjacency graph | `selective_search/region.py`, `selective_search/adjacency.py` | implemented + tested |
 | 3. Regional colour + texture descriptors | `selective_search/color_hist.py`, `texture_hist.py`, `color_space.py`, `histogram.py` | implemented + tested |
-| 4-10. Similarities, grouping, proposals, recognition, detection, evaluation | everything else | not started |
+| 4. Region-pair similarities | `selective_search/similarity.py` | implemented + tested |
+| 5-10. Grouping, proposals, recognition, detection, evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -203,3 +204,47 @@ MATLAB P-files and `Image2ColourSpace` is absent from the release.
 `hsv`, `normalized_rgb`, `hue`); `C` is omitted because IJCV 2013 defines it only
 by citation. All map to a fixed `[0, 255]` scale so histogram bin edges never
 depend on the image.
+
+### Phase 4 — region-pair similarities
+
+Two formulations, deliberately kept apart:
+
+| | ICCV 2011 §3.1 | IJCV 2013 §3.2 |
+| --- | --- | --- |
+| combination | `S = S_size + S_texture` (fixed) | `s = a1·colour + a2·texture + a3·size + a4·fill`, `a_i ∈ {0,1}` (eq. 6) |
+| colour term | none | eq. (1), histogram intersection over the 75-d histogram |
+| texture descriptor | 8 gradient magnitudes/channel (24-d) | 8 orientations × 10 bins/channel (240-d) |
+
+The formulas:
+
+    s_colour  = Σ_k min(c_i[k], c_j[k])                                   eq. (1)
+    s_texture = Σ_k min(t_i[k], t_j[k])                                   eq. (3)
+    s_size    = 1 − (|r_i| + |r_j|) / |im|                                eq. (4)
+    s_fill    = 1 − (|BB_ij| − |r_i| − |r_j|) / |im|                      eq. (5)
+
+Each term is in `[0, 1]`; the combined similarity is an **unweighted** sum, so a
+four-term strategy ranges over `[0, 4]` — `SimilarityStrategy.maximum` states
+this, because only the ordering matters to the grouping loop.
+
+Three points that needed checking rather than remembering:
+
+* **eq. (5) has a typo.** As printed it subtracts `size(r_i)` twice and never
+  `size(r_j)`. The prose ("not covered by the regions of ri and rj") and symmetry
+  identify the intended form, which is what is implemented.
+* **The ICCV 2011 size term reads backwards.** ICCV gives no equation and calls
+  it "the fraction of the image that the segment a and b jointly occupy" — the
+  complement of eq. (4) — yet the next sentence says it "encourages small regions
+  to merge early", which only holds for the complement of *that*. The authors'
+  released `SSSimSize.m` settles it: `(imSize - size(a) - size(b)) ./ imSize`,
+  i.e. eq. (4). Both formulations use it; the ICCV phrasing is loose wording.
+* **ICCV descriptors are not IJCV descriptors.** A strategy carries its paper,
+  and `validate_similarity_inputs` rejects a 240-d descriptor under an ICCV
+  strategy (and a 24-d one under an IJCV strategy) with an explicit message,
+  instead of silently reinterpreting it. The ICCV maths is complete and tested
+  against a hand-built 24-d descriptor; it becomes usable once an ICCV descriptor
+  generator exists.
+
+**Cost per pair:** `O(D_color + D_texture)` plus `O(1)` geometry, and no pixel or
+label-map access at all — which is what makes Phase 5's repeated re-scoring after
+every merge affordable. `similarity()` validates; `similarity_unchecked()` is the
+loop version, paired with one `validate_similarity_inputs()` sweep per image.

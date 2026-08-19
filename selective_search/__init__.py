@@ -9,8 +9,10 @@ Implemented so far::
                         -> per-region colour histogram   (75,)  for C=3
                         -> per-region texture histogram  (240,) for C=3
 
-Phases 4-6 (similarity measures, hierarchical grouping, proposals) are not
-implemented yet.
+    Region pair          -> similarity in [0, #terms]                   [Phase 4]
+                            (IJCV 2013 eq. (6) / ICCV 2011 Sec. 3.1)
+
+Phases 5-6 (hierarchical grouping, proposals) are not implemented yet.
 """
 
 from __future__ import annotations
@@ -35,6 +37,20 @@ from selective_search.histogram import (
     region_code_map,
 )
 from selective_search.region import BBox, Region, bbox_union, build_regions, validate_label_map
+from selective_search.similarity import (
+    ICCV2011,
+    IJCV2013_ALL,
+    IJCV2013_TEXTURE_SIZE_FILL,
+    SimilarityStrategy,
+    color_similarity,
+    fill_similarity,
+    histogram_intersection,
+    similarity,
+    similarity_unchecked,
+    size_similarity,
+    texture_similarity,
+    validate_similarity_inputs,
+)
 from selective_search.texture_hist import (
     TEXTURE_BINS_PER_ORIENTATION,
     TEXTURE_ORIENTATIONS,
@@ -48,9 +64,13 @@ from selective_search.texture_hist import (
 __all__ = [
     "AdjacencyGraph",
     "BBox",
+    "ICCV2011",
+    "IJCV2013_ALL",
+    "IJCV2013_TEXTURE_SIZE_FILL",
     "COLOR_HISTOGRAM_BINS",
     "COLOR_SPACES",
     "Region",
+    "SimilarityStrategy",
     "TEXTURE_BINS_PER_ORIENTATION",
     "TEXTURE_ORIENTATIONS",
     "TEXTURE_SIGMA",
@@ -61,16 +81,24 @@ __all__ = [
     "build_adjacency",
     "build_regions",
     "color_histogram_dimension",
+    "color_similarity",
     "compute_color_histograms",
     "compute_texture_histograms",
     "convert_color_space",
+    "fill_similarity",
+    "histogram_intersection",
     "l1_normalize_rows",
     "merge_histograms",
     "num_adjacency_edges",
     "num_channels",
     "oriented_gaussian_derivatives",
     "region_code_map",
+    "similarity",
+    "similarity_unchecked",
+    "size_similarity",
     "texture_histogram_dimension",
+    "texture_similarity",
     "validate_adjacency",
+    "validate_similarity_inputs",
     "validate_label_map",
 ]

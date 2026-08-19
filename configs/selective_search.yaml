@@ -22,6 +22,19 @@ initial_segmentation:
 color_space: rgb
 
 similarity:
+  # Which formulation is being reproduced.
+  # [PAPER] ICCV 2011 Sec. 3.1 fixes S = S_size + S_texture (no colour, no fill);
+  # [PAPER] IJCV 2013 eq. (6) allows any subset: s = a1*colour + a2*texture +
+  #         a3*size + a4*fill with a_i in {0,1} -- an UNWEIGHTED sum ("we do not
+  #         consider any weighted similarities").
+  # Note iccv2011 additionally requires an ICCV-style 24-d texture descriptor,
+  # which Phase 3 does not produce yet (see selective_search/similarity.py).
+  paper: ijcv2013
+
+  # [PAPER] the a_i of IJCV 2013 eq. (6). Enabling all four is the paper's best
+  # single combination (Sec. 5.1.2: "as many diverse sources as possible").
+  # [PROJECT] which subset to use by default; Phase 5 will sweep subsets as one
+  # of the three diversification axes.
   color: true
   texture: true
   size: true
