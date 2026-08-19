@@ -1,0 +1,3 @@
+name: segmentation_quality
+segmentation_config: configs/segmentation.yaml
+output_dir: outputs/figures/segmentation

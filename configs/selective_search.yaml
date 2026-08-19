@@ -1,0 +1,14 @@
+initial_segmentation:
+  config: configs/segmentation.yaml
+
+similarity:
+  color: true
+  texture: true
+  size: true
+  fill: true
+
+texture:
+  orientation_bins: 8
+
+proposal:
+  remove_duplicates: true

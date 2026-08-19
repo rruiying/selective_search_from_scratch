@@ -1,0 +1,16 @@
+dense_sift:
+  enabled: true
+
+descriptors:
+  sift: true
+  opponent_sift: true
+  rgb_sift: true
+
+vocabulary:
+  size: 4096
+
+spatial_pyramid:
+  levels: 4
+
+classifier:
+  type: hik_svm

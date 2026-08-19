@@ -1,0 +1,46 @@
+# Configuration B -- initial segmentation AS USED BY THE SELECTIVE SEARCH
+# PIPELINE. This is the config referenced by configs/selective_search.yaml and
+# the default of main.py.
+#
+# It is deliberately NOT identical to the paper-faithful configuration in
+# configs/segmentation_fh_paper.yaml. Differences from the IJCV 2004 paper are
+# marked "[NOT IN PAPER]" below, with the source of the value.
+#
+# Sources:
+#   [FH]   Felzenszwalb & Huttenlocher, IJCV 59(2):167-181, 2004.
+#   [REF]  the authors' released implementation, segment.zip v1.0 (GPL),
+#          http://cs.brown.edu/people/pfelzens/segment/
+#   [SS11] van de Sande et al., ICCV 2011.
+#   [SS13] Uijlings et al., IJCV 2013.
+
+gaussian:
+  sigma: 0.8                  # [FH] Section 5
+  truncate: 4.0               # [NOT IN PAPER] [REF] filter.h: ceil(sigma*4)+1
+  border_mode: edge           # [NOT IN PAPER] [REF] convolve.h: clamped indexing
+
+felzenszwalb:
+  # [FH] Section 5 uses k = 150 / 300. [SS13] Section 5.1.1 varies k over
+  # {50, 100, 150, 300} as a diversification strategy ("Quality"), and
+  # {50, 100} for "Fast"; [SS11] Section 5.1 varies k from 100 to 1000.
+  # A single value is used here because Phase 1 produces one segmentation per
+  # call; Phase 5 will sweep the list below to diversify starting regions.
+  k: 300.0
+  # k_diversification: [50, 100, 150, 300]   # [SS13] "Quality" setting
+
+  connectivity: 8             # [FH] Section 5
+  edge_weight: euclidean      # [FH] Section 5
+
+  # [NOT IN PAPER as the preferred option] The paper prefers
+  # per_channel_intersection; [REF] segment-image.h instead builds ONE graph
+  # with weights sqrt(dR^2 + dG^2 + dB^2), and [SS11]/[SS13] state they use the
+  # publicly available implementation of [FH]. Neither Selective Search paper
+  # specifies channel handling, so the pipeline follows [REF].
+  color_handling: single_graph
+
+  # [NOT IN PAPER] Post-processing only; [REF] README: "min: Minimum component
+  # size enforced by post-processing". Neither Selective Search paper states a
+  # value, so this is a PROJECT CHOICE; it will be revisited when Phase 5
+  # measures proposal recall. Set 0 to disable and get Algorithm 1 exactly.
+  min_size: 50
+
+seed: 0

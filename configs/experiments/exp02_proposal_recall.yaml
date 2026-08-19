@@ -1,0 +1,8 @@
+name: proposal_recall
+iou_thresholds:
+  - 0.5
+  - 0.6
+  - 0.7
+  - 0.8
+  - 0.9
+output: outputs/metrics/proposal_recall.json

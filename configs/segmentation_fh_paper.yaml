@@ -1,0 +1,39 @@
+# Configuration A -- PAPER-FAITHFUL Felzenszwalb & Huttenlocher.
+#
+#   P. F. Felzenszwalb and D. P. Huttenlocher, "Efficient Graph-Based Image
+#   Segmentation", IJCV 59(2):167-181, 2004.
+#
+# Every value here is stated in the paper. Nothing in this file adds a step that
+# the paper's Algorithm 1 does not contain. Use it to reproduce the paper; use
+# configs/segmentation.yaml for the Selective Search pipeline.
+#
+# Run:  python main.py --config configs/segmentation_fh_paper.yaml
+
+gaussian:
+  # Section 5: "We always use a Gaussian with sigma = 0.8".
+  sigma: 0.8
+  # Kernel truncation and border handling are NOT specified by the paper; the
+  # values below are those of the authors' released implementation (see
+  # segmentation/gaussian.py). They change the smoothing by <1 grey level.
+  truncate: 4.0
+  border_mode: edge
+
+felzenszwalb:
+  # Section 5: k = 150 for the 128x128 COIL images, k = 300 for 320x240 and
+  # larger images such as the street scene and the baseball player.
+  k: 300.0
+  # Section 5: pixels are connected "in an 8-connected sense".
+  connectivity: 8
+  # Section 5: w(v_i, v_j) = |I(p_i) - I(p_j)|; "euclidean" is that formula for
+  # a single channel and the colour-space distance for three channels.
+  edge_weight: euclidean
+  # Section 5, the paper's own choice for colour images: "we run the algorithm
+  # three times, once for each of the red, green and blue color planes, and then
+  # intersect these three sets of components".
+  color_handling: per_channel_intersection
+  # NOT in the paper. Algorithm 1 has no minimum-size step, so a paper-faithful
+  # run must keep this at 0. See configs/segmentation.yaml for the variant that
+  # switches it on, and segmentation/felzenszwalb.py for what it does.
+  min_size: 0
+
+seed: 0

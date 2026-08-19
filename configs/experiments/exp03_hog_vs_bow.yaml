@@ -1,0 +1,5 @@
+name: hog_vs_bow
+methods:
+  - hog
+  - bow
+output: outputs/metrics/hog_vs_bow.json

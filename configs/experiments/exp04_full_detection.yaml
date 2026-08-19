@@ -1,0 +1,5 @@
+name: full_voc_detection
+dataset: VOC2007
+split: test
+metric: voc_map
+output: outputs/metrics/voc07_detection.json

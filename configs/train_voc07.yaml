@@ -1,0 +1,22 @@
+dataset:
+  name: VOC2007
+  root: data/processed/VOC2007
+  train_split: trainval
+  test_split: test
+
+proposal_cache:
+  root: data/cache/proposals/VOC2007
+
+feature_cache:
+  root: data/cache/features/VOC2007
+
+vocabulary:
+  size: 4096
+  output: checkpoints/vocabularies/voc07_k4096.pkl
+
+svm:
+  output_dir: checkpoints/svm
+
+hard_negative_mining:
+  rounds: 3
+  max_negatives_per_image: 1
