@@ -37,7 +37,8 @@ Image
 | 4. Region-pair similarities | `selective_search/similarity.py` | implemented + tested |
 | 5. Hierarchical grouping | `selective_search/hierarchical_grouping.py` | implemented + tested |
 | 6. Object proposals | `selective_search/proposals.py`, `detection/bbox.py`, `detection/duplicate_removal.py` | implemented + tested |
-| 7-10. Recognition, detection, evaluation | everything else | not started |
+| 7. Local recognition descriptors | `recognition/dense_sift.py`, `recognition/color_sift.py` | implemented + tested |
+| 8-10. Vocabulary, BoW, SPM, SVM, detection, evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -340,3 +341,52 @@ consumes hierarchies that already exist.
 **Cost** — `O(R_total)` to collect, `O(R_total log R_total)` to rank, `O(M)` to
 filter, `O(M)` expected to deduplicate by hashing four coordinates. No `O(M²)`
 comparison anywhere.
+
+### Phase 7 — dense SIFT, OpponentSIFT, RGB-SIFT
+
+    proposal crop (h, w, 3)
+      -> intensity / opponent / RGB channels
+      -> gradients, magnitude + orientation in [0, 2pi)
+      -> dense grid of 16x16 windows, stride 1
+      -> 4x4 cells x 8 orientation bins, trilinear weights, Gaussian window
+      -> L2 -> clip at 0.2 -> L2
+      -> descriptors (K, 128) or (K, 384) + positions (K, 2)
+
+**Not the Phase 3 texture descriptor.** Phase 3 builds a 240-d *regional*
+histogram to decide which regions to merge; this builds 128-d *local*
+descriptors to recognise objects inside a proposal. Different papers, different
+purpose.
+
+**Sources.** Lowe (IJCV 2004 §6.1) for the descriptor — "4x4 descriptors
+computed from a 16x16 sample array", "4x4x8 = 128 element feature vector",
+Gaussian weighting with "sigma equal to one half the width of the descriptor
+window", trilinear interpolation with weight `1 − d`, and normalise → clip at
+0.2 → renormalise. ICCV 2011 §4 for the sampling — "descriptors at each pixel on
+a single scale" — and for the descriptor set. van de Sande, Gevers & Snoek
+(TPAMI 2010) eq. (11) for the opponent space `O1=(R−G)/√2`, `O2=(R+G−2B)/√6`,
+`O3=(R+G+B)/√3`, and §III-C for OpponentSIFT ("describes all the channels in the
+opponent color space using SIFT descriptors") and RGB-SIFT ("SIFT descriptors are
+computed for every RGB channel independently") — hence 3×128 = **384** each.
+
+Three things the papers do *not* pin down, marked in the source:
+
+* **σ = 1.2 → pixels.** IJCV 2013 gives the scale but never the mapping to a
+  support width; that lived in the colour-descriptor software. The support is
+  therefore given directly in pixels (Lowe's 16) and σ is carried as metadata.
+* **Extended OpponentSIFT** (IJCV 2013) is defined in a UvA technical report that
+  isn't available — it is *not* implemented, and OpponentSIFT is not a stand-in.
+* **Intensity conversion** is unspecified; BT.601 luma is used, matching Phase 3.
+
+**Dense ≠ keypoint SIFT:** no detector and no dominant-orientation assignment, so
+descriptors are upright and not rotation invariant — that is what "at each pixel"
+implies. Only fully-inside windows are sampled (no padding), so a crop smaller
+than 16 px yields `(0, 128)` / `(0, 2)` rather than an error. Positions are the
+window *centres*, as `(x, y)`, **crop-relative** for the Phase 9 spatial pyramid,
+with `to_absolute_positions()` to lift them back.
+
+One real bug surfaced by a test: the opponent matmul leaves ~1e-14 of rounding
+noise where the algebra gives exactly zero (the grey axis), and Lowe's
+unconditional normalisation amplified that noise into a full-magnitude unit
+vector. Fixed on both sides — eq. (11) is now evaluated as three explicit
+expressions, and raw descriptors below a documented `min_norm` are emitted as
+zeros.

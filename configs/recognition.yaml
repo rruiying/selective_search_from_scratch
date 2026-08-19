@@ -1,16 +1,72 @@
+# Recognition pipeline configuration (Phases 7-10).
+#
+# Provenance tags:
+#   [PAPER-SS]  stated in van de Sande et al., ICCV 2011 Sec. 4 / Uijlings et al.,
+#               IJCV 2013 Sec. 4
+#   [PAPER-SIFT] stated in Lowe, IJCV 2004 Sec. 6.1
+#   [PAPER-COLOR] stated in van de Sande, Gevers & Snoek, TPAMI 2010 Sec. III
+#   [PROJECT]   a decision made here because no source specifies it
+#   [ABLATION]  a knob that exists to run experiments, not to reproduce the paper
+
 dense_sift:
   enabled: true
 
+  # [PAPER-SS] ICCV 2011 Sec. 4: "we sample descriptors at each pixel on a single
+  # scale" -> stride 1. One descriptor per pixel is expensive (a 200x200 crop
+  # gives ~34k descriptors), so the demo/experiments may raise it.
+  # [ABLATION] any value > 1 is a deviation from the paper that changes K, not D.
+  step: 1
+
+  # [PAPER-SIFT] "4x4 descriptors computed from a 16x16 sample array".
+  # NOTE: IJCV 2013 states the scale as sigma = 1.2 but never says how sigma maps
+  # onto a pixel support; that mapping lived in the colour-descriptor software,
+  # which is not available here. The support is therefore given in pixels.
+  support_size: 16
+
+  # [PAPER-SIFT] "a 4x4 array of histograms with 8 orientation bins in each.
+  # Therefore [...] a 4x4x8 = 128 element feature vector".
+  spatial_cells: 4
+  orientation_bins: 8
+
+  # [PAPER-SIFT] "thresholding the values in the unit feature vector to each be
+  # no larger than 0.2, and then renormalizing to unit length".
+  clip_value: 0.2
+
+  # [PAPER-SS] IJCV 2013 Sec. 4: "a single scale (sigma = 1.2)". Recorded as
+  # metadata on the descriptor set; see support_size above.
+  sigma: 1.2
+
+  # [PROJECT] raw descriptors below this L2 norm are emitted as zeros instead of
+  # being normalised, so rounding noise on a flat patch cannot become a unit
+  # vector. Far below anything an 8-bit image produces.
+  min_norm: 1.0e-7
+
 descriptors:
+  # [PAPER-SS] ICCV 2011 Sec. 4 extracts exactly these three:
+  # "SIFT [18] and two recommended colour SIFTs from [26], OpponentSIFT and
+  # RGB-SIFT".
+  # [PAPER-COLOR] TPAMI 2010 Sec. III-C defines both colour variants as SIFT per
+  # channel, so each is 3 x 128 = 384 dimensions.
+  # NOTE: IJCV 2013 replaces OpponentSIFT with "Extended OpponentSIFT [31]",
+  # defined in a UvA technical report that is not available here; it is NOT
+  # implemented and must not be assumed equal to OpponentSIFT.
   sift: true
   opponent_sift: true
   rgb_sift: true
 
+# --- Phases 8-10, not implemented yet ---------------------------------------
 vocabulary:
+  # [PAPER-SS] ICCV 2011 uses 4,096 visual words; IJCV 2013 uses 4,000.
   size: 4096
 
 spatial_pyramid:
+  # [PAPER-SS] IJCV 2013 Sec. 4: "a spatial pyramid with 4 levels using a 1x1,
+  # 2x2, 3x3. and 4x4 division" -> 1 + 4 + 9 + 16 = 30 cells, and
+  # 4000 words x 30 cells x 3 descriptor types = 360,000, the stated total.
   levels: 4
+  divisions: [1, 2, 3, 4]
 
 classifier:
+  # [PAPER-SS] ICCV 2011 Sec. 4: "a Support Vector Machine with a histogram
+  # intersection kernel".
   type: hik_svm

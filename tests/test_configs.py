@@ -218,3 +218,66 @@ def test_diversification_similarity_shorthands_are_parseable() -> None:
             strategy = parse_similarity_terms(spec)
             assert strategy.active_terms
     assert parse_similarity_terms("C+T+S+F").active_terms == ("color", "texture", "size", "fill")
+
+
+# ----------------------------------------------------------------------
+# Phase 7: recognition descriptor configuration
+# ----------------------------------------------------------------------
+
+RECOGNITION_CONFIG = CONFIG_DIR / "recognition.yaml"
+
+
+def test_recognition_config_matches_the_sift_constants() -> None:
+    """Lowe IJCV 2004 Sec. 6.1: 4x4 cells, 8 bins, 16x16 support, 0.2 clip."""
+    from recognition.dense_sift import (
+        SIFT_CLIP_VALUE,
+        SIFT_ORIENTATION_BINS,
+        SIFT_SPATIAL_CELLS,
+        SIFT_SUPPORT_SIZE,
+    )
+
+    config = _load(RECOGNITION_CONFIG)["dense_sift"]
+    assert config["spatial_cells"] == SIFT_SPATIAL_CELLS == 4
+    assert config["orientation_bins"] == SIFT_ORIENTATION_BINS == 8
+    assert config["support_size"] == SIFT_SUPPORT_SIZE == 16
+    assert config["clip_value"] == SIFT_CLIP_VALUE == 0.2
+    # ICCV 2011: "descriptors at each pixel"; IJCV 2013: "a single scale (sigma = 1.2)".
+    assert config["step"] == 1
+    assert config["sigma"] == 1.2
+
+
+def test_recognition_config_descriptor_types() -> None:
+    from recognition.color_sift import DESCRIPTOR_TYPES
+
+    config = _load(RECOGNITION_CONFIG)["descriptors"]
+    assert set(config) == {"sift", "opponent_sift", "rgb_sift"}
+    assert len(DESCRIPTOR_TYPES) == 3
+
+
+def test_recognition_config_is_usable_as_keyword_arguments() -> None:
+    import numpy as np
+
+    from recognition.color_sift import extract_descriptors
+
+    config = _load(RECOGNITION_CONFIG)["dense_sift"]
+    image = np.zeros((20, 20, 3), dtype=np.uint8)
+    result = extract_descriptors(
+        image,
+        "sift",
+        step=config["step"],
+        support_size=config["support_size"],
+        cells=config["spatial_cells"],
+        orientation_bins=config["orientation_bins"],
+        clip_value=config["clip_value"],
+        sigma=config["sigma"],
+    )
+    assert result.dimension == 128
+
+
+def test_spatial_pyramid_config_reproduces_the_papers_feature_length() -> None:
+    """IJCV 2013 Sec. 4: 1x1 + 2x2 + 3x3 + 4x4 cells, 4000 words, 3 descriptors
+    -> "a total feature vector length of 360,000"."""
+    config = _load(RECOGNITION_CONFIG)["spatial_pyramid"]
+    cells = sum(division**2 for division in config["divisions"])
+    assert cells == 30
+    assert 4000 * cells * 3 == 360_000

@@ -19,6 +19,7 @@ every stage::
         -> per-region colour (75-d) and texture (240-d) histograms
         -> greedy hierarchical grouping -> 2*N0-1 regions, one root
         -> ranked, deduplicated object proposals -> boxes (M, 4)
+        -> per-proposal local descriptors (K_i, 128 / 384)   [--descriptors]
 
 Later phases (histograms, similarities, hierarchical grouping, proposals,
 recognition) will be added as further stages of this same demo; the heavy
@@ -47,6 +48,7 @@ from selective_search.adjacency import build_adjacency, num_adjacency_edges
 from selective_search.color_hist import attach_color_histograms
 from selective_search.color_space import convert_color_space, num_channels
 from selective_search.hierarchical_grouping import group_regions
+from recognition.color_sift import extract_proposal_descriptors
 from selective_search.proposals import generate_proposals
 from selective_search.region import build_regions
 from selective_search.similarity import SimilarityStrategy
@@ -147,6 +149,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Drop proposals narrower/shorter than this (reference default: 20)",
+    )
+    parser.add_argument(
+        "--descriptors",
+        action="store_true",
+        help="Also extract SIFT/OpponentSIFT/RGB-SIFT inside the top proposal",
+    )
+    parser.add_argument(
+        "--descriptor-step", type=int, default=4, help="Dense sampling stride (paper: 1)"
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable the shape-trace log")
     return parser
@@ -345,6 +355,30 @@ def main(argv: list[str] | None = None) -> int:
             f"{proposal.hierarchy_position:5d} {source:>8}"
         )
 
+
+    # ---- Phase 7: local descriptors inside the top-ranked proposal ----
+    if args.descriptors and len(proposals):
+        descriptor_start = time.perf_counter()
+        best = proposals[0]
+        crop = image[best.bbox.y1 : best.bbox.y2, best.bbox.x1 : best.bbox.x2]
+        print()
+        print("=== Local descriptors (top proposal) ===")
+        print(f"Proposal bbox     : {best.bbox.as_tuple()}")
+        print(f"Crop shape        : {crop.shape}")
+        print(f"Sampling          : step={args.descriptor_step} support=16 (single scale)")
+        print(f"{'type':>14} {'K':>7} {'D':>5} {'descriptors':>16} {'positions':>12}")
+        for descriptor_type in ("sift", "opponentsift", "rgbsift"):
+            local = extract_proposal_descriptors(
+                image, best.bbox, descriptor_type, step=args.descriptor_step
+            )
+            print(
+                f"{descriptor_type:>14} {local.num_descriptors:7d} {local.dimension:5d} "
+                f"{str(local.descriptors.shape):>16} {str(local.positions.shape):>12}"
+            )
+        descriptor_seconds = time.perf_counter() - descriptor_start
+    else:
+        descriptor_seconds = 0.0
+
     print()
     print("=== Timing (s) ===")
     for stage, seconds in result.timings.items():
@@ -353,6 +387,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'descriptors':<18}: {feature_seconds:.3f}")
     print(f"{'grouping':<18}: {grouping_seconds:.3f}")
     print(f"{'proposals':<18}: {proposal_seconds:.3f}")
+    if descriptor_seconds:
+        print(f"{'descriptors(SIFT)':<18}: {descriptor_seconds:.3f}")
 
     if args.save_visualization is not None:
         from visualization.segmentation import (
