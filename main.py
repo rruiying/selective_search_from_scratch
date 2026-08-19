@@ -17,6 +17,7 @@ every stage::
         -> label map (H, W) with R regions          [back to a dense array]
         -> R Region records + sparse adjacency graph  [array -> objects + graph]
         -> per-region colour (75-d) and texture (240-d) histograms
+        -> greedy hierarchical grouping -> 2*N0-1 regions, one root
 
 Later phases (histograms, similarities, hierarchical grouping, proposals,
 recognition) will be added as further stages of this same demo; the heavy
@@ -44,12 +45,15 @@ from segmentation.felzenszwalb import segment_image
 from selective_search.adjacency import build_adjacency, num_adjacency_edges
 from selective_search.color_hist import attach_color_histograms
 from selective_search.color_space import convert_color_space, num_channels
+from selective_search.hierarchical_grouping import group_regions
 from selective_search.region import build_regions
+from selective_search.similarity import SimilarityStrategy
 from selective_search.texture_hist import attach_texture_histograms
 
 logger = logging.getLogger("main")
 
 DEFAULT_CONFIG = Path("configs/segmentation.yaml")
+SELECTIVE_SEARCH_CONFIG = Path("configs/selective_search.yaml")
 
 
 def load_config(path: str | Path) -> dict[str, Any]:
@@ -127,6 +131,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="rgb",
         help="Active colour space for the Phase 3 descriptors (see COLOR_SPACES)",
     )
+    for term in ("color", "texture", "size", "fill"):
+        parser.add_argument(
+            f"--no-{term}",
+            action="store_true",
+            help=f"Disable the {term} similarity term (IJCV 2013 eq. (6))",
+        )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable the shape-trace log")
     return parser
 
@@ -246,12 +256,52 @@ def main(argv: list[str] | None = None) -> int:
             f"{len(adjacency[region.id]):5d} {color_summary:>16} {texture_summary:>16}"
         )
 
+
+    # ---- Phase 5: greedy hierarchical grouping (IJCV 2013 Algorithm 1) ----
+    grouping_start = time.perf_counter()
+    # Terms come from configs/selective_search.yaml; the --no-<term> flags override.
+    similarity_config = (
+        load_config(SELECTIVE_SEARCH_CONFIG) if SELECTIVE_SEARCH_CONFIG.exists() else {}
+    )
+    terms = similarity_config.get("similarity", {})
+    strategy = SimilarityStrategy(
+        color=bool(terms.get("color", True)) and not args.no_color,
+        texture=bool(terms.get("texture", True)) and not args.no_texture,
+        size=bool(terms.get("size", True)) and not args.no_size,
+        fill=bool(terms.get("fill", True)) and not args.no_fill,
+        paper=str(terms.get("paper", "ijcv2013")),
+    )
+    hierarchy = group_regions(regions, adjacency, image.shape[0] * image.shape[1], strategy)
+    grouping_seconds = time.perf_counter() - grouping_start
+
+    print()
+    print("=== Hierarchy ===")
+    print(f"Similarity terms  : {' + '.join(strategy.active_terms)} (max {strategy.maximum:.0f})")
+    print(f"Initial regions   : {hierarchy.num_initial_regions}")
+    print(f"Initial RAG edges : {edge_count}")
+    print(f"Merges            : {hierarchy.num_merges}")
+    print(f"Generated regions : {hierarchy.num_generated_regions} (= 2*N0 - 1)")
+    print(f"Root region       : id={hierarchy.root_id} size={hierarchy.root.size} "
+          f"bbox={hierarchy.root.bbox.as_tuple()}")
+    if hierarchy.merge_history:
+        first_merge = hierarchy.merge_history[0]
+        last_merge = hierarchy.merge_history[-1]
+        print(
+            f"First merge       : {first_merge.left_id} + {first_merge.right_id} "
+            f"-> {first_merge.new_id} (s={first_merge.similarity:.4f})"
+        )
+        print(
+            f"Last merge        : {last_merge.left_id} + {last_merge.right_id} "
+            f"-> {last_merge.new_id} (s={last_merge.similarity:.4f})"
+        )
+
     print()
     print("=== Timing (s) ===")
     for stage, seconds in result.timings.items():
         print(f"{stage:<18}: {seconds:.3f}")
     print(f"{'regions+rag':<18}: {region_seconds:.3f}")
     print(f"{'descriptors':<18}: {feature_seconds:.3f}")
+    print(f"{'grouping':<18}: {grouping_seconds:.3f}")
 
     if args.save_visualization is not None:
         from visualization.segmentation import (

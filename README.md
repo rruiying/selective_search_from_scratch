@@ -35,7 +35,8 @@ Image
 | 2. Region representation + adjacency graph | `selective_search/region.py`, `selective_search/adjacency.py` | implemented + tested |
 | 3. Regional colour + texture descriptors | `selective_search/color_hist.py`, `texture_hist.py`, `color_space.py`, `histogram.py` | implemented + tested |
 | 4. Region-pair similarities | `selective_search/similarity.py` | implemented + tested |
-| 5-10. Grouping, proposals, recognition, detection, evaluation | everything else | not started |
+| 5. Hierarchical grouping | `selective_search/hierarchical_grouping.py` | implemented + tested |
+| 6-10. Proposals, recognition, detection, evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -248,3 +249,45 @@ Three points that needed checking rather than remembering:
 label-map access at all — which is what makes Phase 5's repeated re-scoring after
 every merge affordable. `similarity()` validates; `similarity_unchecked()` is the
 loop version, paired with one `validate_similarity_inputs()` sweep per image.
+
+### Phase 5 — greedy hierarchical grouping
+
+IJCV 2013 Algorithm 1, verbatim: score every neighbouring pair, repeatedly merge
+the most similar pair, drop the similarities that referenced either child, score
+only the new region against its neighbours, and keep every region ever made
+("Extract object location boxes L from all regions in R").
+
+    N0 initial regions  ->  N0 − 1 merges  ->  2·N0 − 1 regions, one root
+
+Active regions and generated regions are tracked separately (`active = N0 − k`,
+`generated = N0 + k` after k merges). The reference implementation allocates
+exactly `numBlobs * 2 - 1` slots, and its `hierarchy` array is a child→parent map
+(`RecreateBlobHierarchy.m`) — `GroupingResult.parent` mirrors it.
+
+**Heap.** Entries are `(−similarity, left_id, right_id)` with `left_id < right_id`
+in a `heapq` min-heap. A pair is **stale** exactly when either id is no longer
+active; since ids increase monotonically and are never reused, that single
+membership test is sufficient — no version counters, no heap surgery. Stale
+entries are popped and skipped.
+
+**Ties.** Unspecified by both papers, and the reference's grouping routine ships
+as a P-file, so this is a documented project decision: the heap tuple resolves
+ties lexicographically by the canonical pair, so the lowest region ids merge
+first. Every comparison is total, nothing depends on `set` iteration order, and
+repeated runs are byte-identical (tested).
+
+**No pixels.** `group_regions()` takes `regions, adjacency, image_area, strategy`
+and an optional `on_merge` observer — there is no image, no label map, and no
+callback that could reach them. Merged descriptors come from IJCV eq. (2), never
+from a rescan. A test asserts the signature itself.
+
+**Disconnected input is rejected** rather than silently returning a forest: both
+papers group "until the whole image becomes a single region", which Algorithm 1's
+`while S ≠ ∅` reaches only on a connected graph. Phase 2 adjacency always is.
+
+**Cost** — init `O(E·D)` similarities plus `O(E log E)` pushes; each merge `O(D)`
+to combine descriptors, `O(deg(a)+deg(b))` to rewire, `O(deg(t)·D)` for new
+similarities. Overall `O(P·D + P log P)` where `P = E + Σ_t deg(t)` is the number
+of pair similarities ever computed — not bounded by `E`, and `O(R²)` in the worst
+case, since merging grows degrees. On a 600×512 photo: 255 initial regions, 634
+RAG edges, 254 merges, 509 regions, 20 ms.

@@ -12,7 +12,10 @@ Implemented so far::
     Region pair          -> similarity in [0, #terms]                   [Phase 4]
                             (IJCV 2013 eq. (6) / ICCV 2011 Sec. 3.1)
 
-Phases 5-6 (hierarchical grouping, proposals) are not implemented yet.
+    Regions + RAG        -> hierarchy: 2*N0-1 regions, N0-1 merges       [Phase 5]
+                            (IJCV 2013 Algorithm 1)
+
+Phase 6 (region proposals) is not implemented yet.
 """
 
 from __future__ import annotations
@@ -31,6 +34,12 @@ from selective_search.color_hist import (
     compute_color_histograms,
 )
 from selective_search.color_space import COLOR_SPACES, convert_color_space, num_channels
+from selective_search.hierarchical_grouping import (
+    GroupingResult,
+    MergeRecord,
+    group_regions,
+    merge_regions,
+)
 from selective_search.histogram import (
     l1_normalize_rows,
     merge_histograms,
@@ -69,6 +78,8 @@ __all__ = [
     "IJCV2013_TEXTURE_SIZE_FILL",
     "COLOR_HISTOGRAM_BINS",
     "COLOR_SPACES",
+    "GroupingResult",
+    "MergeRecord",
     "Region",
     "SimilarityStrategy",
     "TEXTURE_BINS_PER_ORIENTATION",
@@ -85,10 +96,12 @@ __all__ = [
     "compute_color_histograms",
     "compute_texture_histograms",
     "convert_color_space",
+    "group_regions",
     "fill_similarity",
     "histogram_intersection",
     "l1_normalize_rows",
     "merge_histograms",
+    "merge_regions",
     "num_adjacency_edges",
     "num_channels",
     "oriented_gaussian_derivatives",
