@@ -1,0 +1,48 @@
+# SMOKE CONFIGURATION -- NOT A PAPER REPRODUCTION.
+#
+# Exists so the whole pipeline (proposals -> features -> vocabulary -> SVM ->
+# hard-negative mining -> detection -> VOC AP) can be run end to end in seconds,
+# on a handful of images, for integration testing and CI.
+#
+# Every value below is deliberately far smaller than the published settings.
+# Numbers produced with this configuration are MEANINGLESS as results: they
+# exist only to prove the plumbing works. Use configs/iccv2011.yaml or
+# configs/ijcv2013.yaml for an actual reproduction run.
+
+name: voc07_smoke
+paper: "NONE -- smoke test only"
+
+dataset:
+  name: VOC2007
+  root: data/raw/VOCdevkit/VOC2007
+  train_split: trainval
+  test_split: test
+  max_images: 8            # [SMOKE] the real runs use all 9,963
+
+selective_search:
+  color_spaces: [hsv]      # [SMOKE] paper: 2 (fast) or 5 (quality)
+  ks: [300.0]              # [SMOKE] paper: 50/100 (fast) or 50/100/150/300
+  similarities: ["C+T+S+F"]
+  sigma: 0.8
+  min_box_size: 20
+  seed: 0
+
+recognition:
+  descriptors: [sift]      # [SMOKE] paper: sift + opponentsift + rgbsift
+  vocabulary_size: 32      # [SMOKE] paper: 4,096 (ICCV) / 4,000 (IJCV)
+  spatial_divisions: [1, 2]  # [SMOKE] paper: [1, 2, 3, 4] -> 30 cells
+  dense_step: 8            # [SMOKE] paper: 1 (a descriptor at every pixel)
+  max_vocabulary_descriptors: 2000   # [SMOKE] paper: 200,000
+
+training:
+  negative_overlap_low: 0.20
+  negative_overlap_high: 0.50
+  negative_duplicate_overlap: 0.70
+  hard_negative_rounds: 1  # [SMOKE] paper: 2
+  C: 1.0
+  classes: [aeroplane, person]   # [SMOKE] paper: all 20 classes
+
+detection:
+  suppression_overlap: 0.30
+  max_proposals: 50        # [SMOKE] paper: all locations
+  metric: voc2007

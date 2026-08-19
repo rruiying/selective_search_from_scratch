@@ -1,15 +1,18 @@
 # Selective Search From Scratch
 
-From-scratch reproduction of the traditional object-recognition pipeline based on:
+From-scratch reproduction of the traditional object-recognition pipeline — graph
+segmentation, region grouping, SIFT, bag-of-words, spatial pyramid, kernel SVM,
+hard-negative mining and VOC evaluation — implemented in NumPy/SciPy with no
+black-box vision library, and traced line by line to the papers that define it:
 
-1. Felzenszwalb & Huttenlocher:
-   Efficient Graph-Based Image Segmentation, IJCV 2004.
+1. **P. F. Felzenszwalb & D. P. Huttenlocher.**
+   *Efficient Graph-Based Image Segmentation.* IJCV 59(2):167–181, 2004.
 
-2. van de Sande et al.:
-   Segmentation as Selective Search for Object Recognition, ICCV 2011.
+2. **K. E. A. van de Sande, J. R. R. Uijlings, T. Gevers, A. W. M. Smeulders.**
+   *Segmentation as Selective Search for Object Recognition.* ICCV 2011.
 
-3. Uijlings et al.:
-   Selective Search for Object Recognition, IJCV 2013.
+3. **J. R. R. Uijlings, K. E. A. van de Sande, T. Gevers, A. W. M. Smeulders.**
+   *Selective Search for Object Recognition.* IJCV 104(2):154–171, 2013.
 
 Pipeline:
 
@@ -27,6 +30,11 @@ Image
 -> Duplicate removal
 -> VOC evaluation
 
+This is a reproduction **pipeline**, not a claim to have reproduced the published
+numbers. Several components are documented approximations or substitutions, and
+**no full PASCAL VOC run has been executed here** — see
+[Known limitations](#known-limitations).
+
 ## Implementation status
 
 | Phase | Modules | Status |
@@ -42,7 +50,252 @@ Image
 | 9. Spatial pyramid | `recognition/spatial_pyramid.py` | implemented + tested |
 | 10. HIK SVM + initial training | `recognition/hik_svm.py`, `training/sample_training_regions.py`, `training/train_svm.py`, `evaluation/iou.py` | implemented + tested |
 | 11. Hard-negative mining + detector | `training/hard_negative_mining.py`, `training/retrain_svm.py`, `detection/detector.py`, `recognition/fast_hik.py` | implemented + tested |
-| 12. VOC AP/mAP, dataset pipeline, experiments | everything else | not started |
+| 12. VOC dataset layer, AP/mAP, experiments, reproducibility | `datasets/`, `evaluation/voc_ap.py`, `evaluation/detection_eval.py`, `evaluation/proposal_recall.py`, `experiments/`, `scripts/` | implemented + tested |
+
+589 tests, none of which require network access or the real dataset.
+
+## Repository structure
+
+```
+segmentation/        Phase 1    gaussian, graph, union_find, felzenszwalb
+selective_search/    Phases 2-6 region, adjacency, color_hist, texture_hist, similarity,
+                                hierarchical_grouping, proposals, pipeline
+recognition/         Phases 7-10 dense_sift, color_sift, vocabulary, bow,
+                                spatial_pyramid, hik_svm, fast_hik
+training/            Phases 8,10,11 build_vocabulary, sample_training_regions, train_svm,
+                                hard_negative_mining, retrain_svm
+detection/           Phases 6,11 bbox, duplicate_removal, detector
+datasets/            Phase 12   voc, annotations, splits, transforms
+evaluation/          Phases 10,12 iou, proposal_recall, voc_ap, detection_eval, timing
+experiments/         Phase 12   recall/ablation/detection experiments + runtime
+scripts/             Phase 12   download, prepare, generate, extract, train, detect, evaluate
+configs/                        segmentation(+_fh_paper), selective_search, recognition,
+                                iccv2011, ijcv2013, ijcv2013_quality, voc07_smoke
+tests/                          589 tests, offline
+```
+
+## Setup
+
+Pick **one** environment; the reference one is the container.
+
+**Conda**
+
+    conda env create -f environment.yml     # or: conda env update -f environment.yml --prune
+    conda activate selective-search
+    pip install -e .
+
+**venv / pip**
+
+    python3.11 -m venv .venv && source .venv/bin/activate
+    pip install -r requirements.txt && pip install -e .
+
+**Docker**
+
+    make docker-build
+    make docker-test      # the test suite, in a clean container
+    make docker-shell
+
+Pinned: Python 3.11, NumPy 1.26.4, SciPy 1.13.1, scikit-learn 1.5.2, Pillow
+10.4.0, matplotlib 3.9.2, PyYAML 6.0.2. Every `make` target accepts `PYTHON=` if
+you are not inside the environment:
+
+    make smoke PYTHON=$(conda run -n selective-search which python)
+
+## Quick start
+
+**1. Single image, no dataset needed** — prints the shape trace of every stage
+(graph nodes/edges, regions, RAG edges, hierarchy, proposals, descriptors,
+bag-of-words, spatial feature) and saves the visualisations:
+
+    python main.py --image path/to/image.jpg --descriptors \
+        --save-visualization outputs/figures/demo.png
+
+**2. Smoke test — the whole pipeline in seconds, offline:**
+
+    make smoke                       # or: bash scripts/run_smoke.sh
+
+It builds a tiny synthetic VOC-format dataset, then runs proposals → vocabulary →
+features → SVM → hard-negative mining → detection → VOC AP → proposal recall.
+**NOT A PAPER REPRODUCTION**: the numbers are meaningless; it exists to prove that
+every stage connects and the artifacts have the right shapes.
+
+**3. Checks:**
+
+    make test        # pytest -v tests
+    make lint        # ruff check . && mypy ...
+
+## Getting PASCAL VOC 2007
+
+    make data                     # scripts/download_voc.sh + scripts/prepare_voc.py
+
+Downloads `VOCtrainval_06-Nov-2007.tar` and `VOCtest_06-Nov-2007.tar` from the
+official host (`host.robots.ox.ac.uk`) into `data/raw/`, extracts them, and
+verifies the layout. It is idempotent: existing, valid data is never re-downloaded
+or overwritten. `scripts/prepare_voc.py` only verifies and summarises — the raw
+dataset is treated as immutable and is never copied or rewritten.
+
+## Full reproduction run
+
+    make all CONFIG=configs/iccv2011.yaml
+
+or stage by stage:
+
+    make proposals  CONFIG=configs/iccv2011.yaml
+    make vocabulary CONFIG=configs/iccv2011.yaml
+    make features   CONFIG=configs/iccv2011.yaml
+    make train      CONFIG=configs/iccv2011.yaml
+    make detect     CONFIG=configs/iccv2011.yaml
+    make evaluate   CONFIG=configs/iccv2011.yaml
+    make experiments CONFIG=configs/iccv2011.yaml
+
+**Which configuration.** The default is `configs/iccv2011.yaml`: the setting this
+repository reproduces most completely, because every component ICCV 2011 names is
+implemented. `configs/ijcv2013.yaml` (Fast, 8 strategies) and
+`configs/ijcv2013_quality.yaml` (Quality, 80) are provided too, but IJCV 2013
+names two components that are not available here (Extended OpponentSIFT, colour
+space `C`). The two papers' settings are never merged into one hybrid config.
+
+**Cost.** A paper configuration is expensive: 9,963 images, up to 80 grouping
+strategies each, dense SIFT at *every pixel*, and a 360,000-d feature per proposal
+— 1.44 MB per proposal at float32, which `scripts/extract_features.py` prints as a
+storage estimate before it starts. Expect days of CPU time and hundreds of
+gigabytes. Run `make smoke` first.
+
+**Restartability.** Every expensive artifact carries the fingerprint of the
+configuration that produced it. Re-running reuses valid entries; a changed
+configuration raises an error naming both fingerprints instead of silently mixing
+experiments (`--force` regenerates deliberately). `make clean` removes only tool
+caches — never `data/cache/` or `checkpoints/`.
+
+## Experiments
+
+| command | what it measures |
+| --- | --- |
+| `python -m experiments.proposal_recall` | recall vs IoU threshold, ABO, MABO |
+| `python -m experiments.proposal_count_vs_recall` | recall vs number of proposals kept |
+| `python -m experiments.segmentation_quality` | effect of the segmentation scale `k` |
+| `python -m experiments.color_descriptor_ablation --axis {color_space,similarity,k}` | the three diversification axes (IJCV Tables 3–4) |
+| `python -m experiments.hard_negative_ablation --rounds 0,1,2` | AP vs mining rounds |
+| `python -m experiments.full_voc_detection` | the complete detection run |
+| `python -m experiments.compare_to_paper` | reproduced vs published numbers |
+| `python -m experiments.hog_vs_bow` | **unavailable** — HOG is not implemented; the script says so and exits rather than faking it |
+
+`compare_to_paper.py` reads a reference file in which every published number must
+carry a `source:` citation; no paper values are hard-coded in this repository.
+
+## Expected outputs
+
+    data/cache/proposals/<dataset>/<split>/<id>.npz    boxes, priorities, region_ids,
+                                                       strategy_ids, fingerprint
+    data/cache/features/<dataset>/<split>/<id>.npz     features (M, C*V) float32, boxes,
+                                                       is_ground_truth, fingerprint
+    checkpoints/vocabularies/<descriptor>.npz          centres (V, D) + JSON metadata
+    checkpoints/svm/<class>/{initial,round_XX,final}.npz
+    outputs/detections/<dataset>/<split>/<class>.npz   boxes, scores, image_ids
+    outputs/detections/<dataset>/<split>/<class>.txt   VOC submission format
+    outputs/metrics/<dataset>_<split>_detection.json   per-class AP, mAP, metadata
+    outputs/experiments/<experiment>/<UTC timestamp>/
+        config.json  metrics.json  environment.json  timing.json  figures/
+
+`environment.json` records the config fingerprint, the seed, the git commit and
+dirty flag, the platform and every library version — enough to explain a number
+after the fact. Checkpoints and caches are `.npz` + JSON, loaded with
+`allow_pickle=False`; nothing in this repository is pickled.
+
+## Evaluation protocol
+
+Implemented from the specification, not from memory:
+
+* **IoU ≥ 0.5** — VOC 2007 devkit §4.4. The devkit *text* says the overlap "must
+  exceed 50%" while the devkit *code* tests `>=`; published numbers come from the
+  code, so `>=` is implemented and the discrepancy is documented in
+  `evaluation/voc_ap.py` rather than quietly resolved.
+* **One detection per object** — "5 detections of a single object is counted as 1
+  correct detection and 4 false detections"; matching is greedy in score order and
+  a ground-truth box can be claimed only once.
+* **Difficult objects are ignored** — a detection matching one is neither a true
+  nor a false positive and is dropped entirely; they are excluded from the recall
+  denominator too.
+* **VOC2007 AP = 11-point interpolated AP** — Everingham et al., IJCV 2010 §4.2:
+  `AP = (1/11) Σ_{r ∈ {0, 0.1, …, 1}} max_{r̃ ≥ r} p(r̃)`. The later all-points
+  ("area") definition is a separately named mode and the two are never mixed.
+* **mAP** = unweighted mean of the per-class APs.
+* **Proposal recall** — best overlap `max_p IoU(p, g)` per ground-truth object;
+  recall at `t` counts objects whose best overlap is ≥ `t`. ABO is the mean best
+  overlap; MABO averages ABO over classes (IJCV 2013 §5).
+
+## Known limitations
+
+Collected here rather than left scattered; each is marked `IMPLEMENTATION NOTE:`
+at its site in the source.
+
+1. **IJCV texture histogram bin edges — unresolved.** IJCV 2013 §3.2 fixes ten
+   bins per (channel, orientation) but not their edges, and the code that would
+   settle it (`BlobStructTextureHist.p`) ships as an obfuscated MATLAB P-file.
+   Each response plane is binned over its whole-image min–max. Re-checked in
+   Phase 4; no new evidence surfaced.
+2. **Colour space `C` is not implemented.** IJCV 2013 lists eight colour spaces
+   but defines `C` only by citation to a source not available here. Seven are
+   implemented. `C` appears in neither the Fast nor the Quality grid, so the
+   published configurations are unaffected.
+3. **The ICCV spatial layout is inferred.** ICCV 2011 states 4,096 words and "4
+   levels" but never lists the divisions; IJCV 2013's 1×1+2×2+3×3+4×4 is assumed,
+   making the ICCV feature 3 × 4,096 × 30 = 368,640. That number follows from the
+   assumption, not from the paper, and is labelled as such wherever it appears.
+4. **Extended OpponentSIFT is not implemented.** IJCV 2013 uses it, defining it by
+   reference to a UvA technical report that is not available;
+   `configs/ijcv2013.yaml` substitutes plain OpponentSIFT (TPAMI 2010) and marks
+   the substitution. ICCV 2011, which uses OpponentSIFT directly, is unaffected.
+5. **Fast HIK is implemented but is not the default.** Maji, Berg & Malik's exact
+   `O(D log S)` additive form matches the kernel expansion to ~1e-15; their two
+   `O(D)` approximations are bounded-error, and tests bound that error rather than
+   asserting equality. The `O(D·S)` expansion stays the default and the
+   correctness reference — the papers use the approximation at test time.
+6. **The SVM `C` is a project default.** Neither paper states it (TPAMI 2010 gives
+   a cross-validation *procedure*); `C = 1.0` is used and marked.
+7. **Some Selective Search details come from code, not papers** — `min_size`, the
+   4-connected region adjacency, tie-breaking in the grouping heap, the exact
+   duplicate-removal rule. Each cites the reference source file. Phase 1 was
+   verified pixel-identical against a compiled build of the authors' `segment`.
+8. **ICCV 2011 is reproduced more completely than IJCV 2013**, for reasons 2 and 4
+   above. `configs/iccv2011.yaml` is therefore the default configuration.
+9. **No full PASCAL VOC run has been executed in this repository.** The pipeline is
+   implemented and smoke-tested end to end on synthetic data. No AP, mAP or recall
+   numbers for VOC are reported here, and none are invented; running `make all` is
+   what produces them.
+
+## References
+
+* P. F. Felzenszwalb, D. P. Huttenlocher. *Efficient Graph-Based Image
+  Segmentation.* IJCV 59(2):167–181, 2004.
+* K. E. A. van de Sande, J. R. R. Uijlings, T. Gevers, A. W. M. Smeulders.
+  *Segmentation as Selective Search for Object Recognition.* ICCV 2011.
+* J. R. R. Uijlings, K. E. A. van de Sande, T. Gevers, A. W. M. Smeulders.
+  *Selective Search for Object Recognition.* IJCV 104(2):154–171, 2013.
+* D. G. Lowe. *Distinctive Image Features from Scale-Invariant Keypoints.*
+  IJCV 60(2):91–110, 2004.
+* K. E. A. van de Sande, T. Gevers, C. G. M. Snoek. *Evaluating Color Descriptors
+  for Object and Scene Recognition.* IEEE TPAMI 32(9):1582–1596, 2010.
+* S. Lazebnik, C. Schmid, J. Ponce. *Beyond Bags of Features: Spatial Pyramid
+  Matching for Recognizing Natural Scene Categories.* CVPR 2006.
+* S. Maji, A. C. Berg, J. Malik. *Classification Using Intersection Kernel Support
+  Vector Machines is Efficient.* CVPR 2008.
+* M. Everingham, L. Van Gool, C. K. I. Williams, J. Winn, A. Zisserman. *The
+  PASCAL Visual Object Classes (VOC) Challenge.* IJCV 88(2):303–338, 2010.
+* M. Everingham, L. Van Gool, C. K. I. Williams, J. Winn, A. Zisserman. *The
+  PASCAL Visual Object Classes Challenge 2007 (VOC2007) Development Kit.* 2007.
+* J. M. Geusebroek, R. van den Boomgaard, A. W. M. Smeulders, H. Geerts. *Color
+  Invariance.* IEEE TPAMI 23(12):1338–1350, 2001.
+* W. T. Freeman, E. H. Adelson. *The Design and Use of Steerable Filters.* IEEE
+  TPAMI 13(9):891–906, 1991.
+
+Third-party code consulted for verification but **not vendored**: Felzenszwalb's
+`segment.zip` (GPL) and Uijlings' `SelectiveSearchCodeIJCV`.
+
+## Per-phase notes
+
+What each paper states, what the released code does, and every deviation. The
+module docstrings quote the sources directly; this is the guided tour.
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -121,7 +374,7 @@ The algorithms themselves never read the config: `main.py` resolves it and passe
 every parameter explicitly.
 
     make test     # pytest -v tests
-    make lint     # ruff check . && mypy segmentation
+    make lint     # ruff check . && mypy (all packages)
 
 ### Phase 2 — region representation and the Region Adjacency Graph
 
@@ -590,3 +843,56 @@ remains the correctness reference.
 
 **Cost per round:** `O(Σ_images M·S·D)` to score plus `O(N²·D)` to refit — which
 is why features are cached and only one example per image is kept.
+
+### Phase 12 — the dataset, the protocol, and reproducibility
+
+The eleven phases above are algorithms; this one is the machinery that turns them
+into a number somebody else can reproduce.
+
+    VOC XML ---> datasets/annotations.py ---> boxes [x1,y1,x2,y2)  |  the only XML parser
+    proposals -> features -> SVMs -> detections -> evaluation/voc_ap.py -> AP, mAP
+    every stage ---> fingerprinted cache + run directory (config, env, git, seed, timing)
+
+**One coordinate conversion, in one place.** VOC boxes are 1-based inclusive; this
+repository's are zero-based half-open. `datasets/annotations.py` is the only file
+that parses VOC XML and the only place the conversion happens — an off-by-one here
+would shift every IoU, training sample and AP in the project. The one-pixel case
+is the test that pins it: VOC `[1,1,1,1]` ↔ internal `[0,0,1,1)`, round-trip. The
+payoff is that `crop_image` is a plain slice, `image[y1:y2, x1:x2]`, with no
+adjustment.
+
+**The AP definition is a mode, not an assumption.** `AP_MODES = ("voc2007",
+"area")`. VOC2007's 11-point interpolated AP is the one both papers report against,
+and it is the default; the all-points definition used from VOC2010 gives *different
+numbers on the same detections*, so it is named separately and never silently
+substituted. Both are tested against hand-derived cases — one object of two found
+at rank 1 gives exactly `6/11`, computed by hand in the test.
+
+**Difficult objects are a three-way decision, not a filter.** A detection on a
+difficult object is neither a true nor a false positive: it is removed from the
+list entirely, and difficult objects are excluded from the recall denominator.
+Dropping them from the ground truth instead would turn every such detection into a
+false positive and depress AP — the opposite of "ignore".
+
+**Nothing is fingerprint-free.** Every cached artifact stores the hash of the
+configuration that produced it, and `check_fingerprint` *raises* on a mismatch
+rather than warning: reusing features computed under a different vocabulary size
+would produce a plausible, wrong number, which is worse than a crash. Fingerprints
+cover only the settings that change the result — an output path or a worker count
+does not invalidate hours of computation.
+
+**No hidden global random state.** `set_global_seed` returns a generator instead of
+seeding a global, because the randomised steps here — the proposal ranking's `RND`,
+vocabulary sampling and k-means, IJCV's negative dropping — each take an explicit
+seed. Seeding a hidden global would only obscure which component consumed which
+numbers; the deterministic stages take no seed at all.
+
+**The smoke path is separate and labelled.** `configs/voc07_smoke.yaml` and
+`scripts/make_synthetic_voc.py` exist so the seven-stage chain can be exercised in
+seconds with no download, and every stage of `scripts/run_smoke.sh` prints that its
+numbers are not a reproduction. The integration tests drive the real entry points
+over that synthetic dataset, so "it all connects" is checked by CI rather than
+asserted here.
+
+**`experiments/hog_vs_bow.py` prints that it cannot run.** HOG is not implemented
+in this repository; the honest script is one that says so and exits non-zero.

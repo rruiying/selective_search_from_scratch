@@ -2,6 +2,8 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .venv/
 venv/
 
@@ -23,6 +25,9 @@ outputs/logs/*
 outputs/metrics/*
 outputs/figures/*
 outputs/detections/*
+outputs/experiments/*
+# scripts/run_smoke.sh writes its whole run here; it is disposable by design.
+outputs/smoke/
 
 .DS_Store
 .vscode/

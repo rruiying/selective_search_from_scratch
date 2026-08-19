@@ -51,6 +51,8 @@ target-version = "py311"
 [tool.mypy]
 # scikit-learn ships no type stubs and no py.typed marker; it is used only for
 # the k-means optimisation in recognition/vocabulary.py.
+# scipy likewise ships no stubs; it is only imported by scripts/print_environment.py
+# to report its version.
 [[tool.mypy.overrides]]
-module = ["sklearn.*"]
+module = ["sklearn.*", "scipy.*"]
 ignore_missing_imports = true

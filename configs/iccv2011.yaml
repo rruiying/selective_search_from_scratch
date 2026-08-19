@@ -1,0 +1,51 @@
+# Reproduction configuration A -- van de Sande et al., ICCV 2011.
+#
+# "Segmentation as Selective Search for Object Recognition", ICCV 2011.
+# This is the configuration the repository reproduces most completely: every
+# component it names is implemented.
+#
+# Provenance tags: [PAPER] stated in ICCV 2011 | [REF] the released code |
+# [PAPER-CITED] stated in a paper ICCV 2011 cites | [IMPLEMENTATION] our choice.
+
+name: iccv2011
+paper: "van de Sande et al., Segmentation as Selective Search for Object Recognition, ICCV 2011"
+
+dataset:
+  name: VOC2007
+  root: data/raw/VOCdevkit/VOC2007
+  train_split: trainval
+  test_split: test
+
+selective_search:
+  # [PAPER] ICCV 2011 Sec. 3.2 varies the colour space; Sec. 5.1 varies k from
+  # 100 to 1000. The named Fast/Quality grids are IJCV 2013 Table 4, so this
+  # config uses the single-strategy setting ICCV describes plus its k sweep.
+  # [IMPLEMENTATION] which subset of that sweep to run by default.
+  color_spaces: [hsv, lab]
+  ks: [100.0, 200.0]
+  similarities: ["T+S"]        # [PAPER] ICCV 2011 Sec. 3.1: S = S_size + S_texture
+  sigma: 0.8                   # [PAPER] via Felzenszwalb & Huttenlocher
+  min_box_size: 20             # [REF] demoPascal2007.m minBoxWidth
+  seed: 0                      # [IMPLEMENTATION] the paper's RND is unseeded
+
+recognition:
+  # [PAPER] ICCV 2011 Sec. 4: "SIFT [18] and two recommended colour SIFTs from
+  # [26], OpponentSIFT and RGB-SIFT", codebook 4,096, "spatial pyramid with 4
+  # levels".
+  descriptors: [sift, opponentsift, rgbsift]
+  vocabulary_size: 4096
+  spatial_divisions: [1, 2, 3, 4]   # [IMPLEMENTATION] see README known limitations
+  dense_step: 1                     # [PAPER] "descriptors at each pixel"
+
+training:
+  # [PAPER] ICCV 2011 Sec. 4 training procedure.
+  negative_overlap_low: 0.20
+  negative_overlap_high: 0.50
+  negative_duplicate_overlap: 0.70
+  hard_negative_rounds: 2           # [PAPER] "converge in only two iterations"
+  C: 1.0                            # [IMPLEMENTATION] not stated by the paper
+
+detection:
+  suppression_overlap: 0.30         # [PAPER] ">30% overlap ... removed"
+  max_proposals: null               # [PAPER] "applied to all locations"
+  metric: voc2007                   # [PAPER-CITED] VOC 2007 11-point AP

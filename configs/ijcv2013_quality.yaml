@@ -1,0 +1,61 @@
+# Reproduction configuration B -- Uijlings et al., IJCV 2013.
+#
+# "Selective Search for Object Recognition", IJCV 2013.
+# NOTE: this configuration is reproduced LESS completely than ICCV 2011 --
+# IJCV 2013 uses Extended OpponentSIFT (defined in an unavailable UvA technical
+# report) and lists the C colour space (defined only by citation). Neither is
+# implemented; see "Known limitations" in the README. The substitutions made
+# here are marked [SUBSTITUTED].
+#
+# Provenance tags: [PAPER] stated in ICCV 2011 | [REF] the released code |
+# [PAPER-CITED] stated in a paper ICCV 2011 cites | [IMPLEMENTATION] our choice.
+
+name: ijcv2013_quality
+paper: "Uijlings et al., Selective Search for Object Recognition, IJCV 2013"
+
+dataset:
+  name: VOC2007
+  root: data/raw/VOCdevkit/VOC2007
+  train_split: trainval
+  test_split: test
+
+selective_search:
+  # [PAPER] ICCV 2011 Sec. 3.2 varies the colour space; Sec. 5.1 varies k from
+  # 100 to 1000. The named Fast/Quality grids are IJCV 2013 Table 4, so this
+  # config uses the single-strategy setting ICCV describes plus its k sweep.
+  # [IMPLEMENTATION] which subset of that sweep to run by default.
+  # [PAPER] IJCV 2013 Table 4, "Fast": HSV+Lab x C+T+S+F,T+S+F x k=50,100
+  # [PAPER] IJCV 2013 Table 4, "Quality": 5 x 4 x 4 = 80 strategies,
+  # MABO 0.878 with ~10,108 windows per image. This is EXPENSIVE.
+  color_spaces: [hsv, lab, rgi, hue, intensity]
+  ks: [50.0, 100.0, 150.0, 300.0]
+  similarities: ["C+T+S+F", "T+S+F", "F", "S"]
+  sigma: 0.8                   # [PAPER] via Felzenszwalb & Huttenlocher
+  min_box_size: 20             # [REF] demoPascal2007.m minBoxWidth
+  seed: 0                      # [IMPLEMENTATION] the paper's RND is unseeded
+
+recognition:
+  # [PAPER] ICCV 2011 Sec. 4: "SIFT [18] and two recommended colour SIFTs from
+  # [26], OpponentSIFT and RGB-SIFT", codebook 4,096, "spatial pyramid with 4
+  # levels".
+  # [PAPER] IJCV 2013 Sec. 4: SIFT, Extended OpponentSIFT [31], RGB-SIFT.
+  # [SUBSTITUTED] Extended OpponentSIFT -> OpponentSIFT (TPAMI 2010), since
+  # [31] is an unavailable technical report.
+  descriptors: [sift, opponentsift, rgbsift]
+  vocabulary_size: 4000
+  spatial_divisions: [1, 2, 3, 4]   # [PAPER] "1x1, 2x2, 3x3. and 4x4 division"
+  dense_step: 1                     # [PAPER] "at each pixel on a single scale (sigma = 1.2)"
+  sigma: 1.2                        # [PAPER] scale metadata; see recognition/dense_sift.py
+
+training:
+  # [PAPER] ICCV 2011 Sec. 4 training procedure.
+  negative_overlap_low: 0.20
+  negative_overlap_high: 0.50
+  negative_duplicate_overlap: 0.70
+  hard_negative_rounds: 2           # [PAPER] "converge in only two iterations"
+  C: 1.0                            # [IMPLEMENTATION] not stated by the paper
+
+detection:
+  suppression_overlap: 0.30         # [PAPER] ">30% overlap ... removed"
+  max_proposals: null               # [PAPER] "applied to all locations"
+  metric: voc2007                   # [PAPER-CITED] VOC 2007 11-point AP
