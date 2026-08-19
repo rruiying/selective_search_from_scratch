@@ -368,3 +368,82 @@ def test_published_configurations_differ_in_vocabulary_size_only() -> None:
     assert config["iccv2011"]["vocabulary_size"] == 4096
     assert config["ijcv2013"]["vocabulary_size"] == 4000
     assert config["iccv2011"]["divisions"] == config["ijcv2013"]["divisions"]
+
+
+# ----------------------------------------------------------------------
+# Phase 10: classifier and training-sample configuration
+# ----------------------------------------------------------------------
+
+
+def test_classifier_config_is_the_papers_kernel() -> None:
+    """ICCV 2011 Sec. 4: an SVM with a histogram intersection kernel."""
+    config = _load(RECOGNITION_CONFIG)["classifier"]
+    assert config["type"] == "hik_svm"
+    assert config["kernel"] == "histogram_intersection"
+    # TPAMI 2010 eq. (20): the pyramid weights are applied in the kernel.
+    assert config["weight_kernel_by_spatial_cells"] is True
+    # The fast approximate test-time strategy of Maji et al. is NOT implemented.
+    assert config["fast_approximate_classification"] is False
+
+
+def test_training_sample_config_matches_the_paper_thresholds() -> None:
+    """ICCV 2011 Sec. 4: 20-50% overlap band, >70% near-duplicate rejection."""
+    from training.sample_training_regions import (
+        IJCV_MAX_NEGATIVES_PER_CLASS,
+        IJCV_SUBSAMPLED_CLASSES,
+        NEGATIVE_DUPLICATE_OVERLAP,
+        NEGATIVE_OVERLAP_HIGH,
+        NEGATIVE_OVERLAP_LOW,
+    )
+
+    config = _load(RECOGNITION_CONFIG)["training_samples"]
+    assert config["positives"] == "ground_truth"
+    assert config["negative_overlap_low"] == NEGATIVE_OVERLAP_LOW == 0.20
+    assert config["negative_overlap_high"] == NEGATIVE_OVERLAP_HIGH == 0.50
+    assert config["negative_duplicate_overlap"] == NEGATIVE_DUPLICATE_OVERLAP == 0.70
+    # IJCV-only cap, absent from ICCV 2011.
+    assert config["ijcv_max_negatives_per_class"] == IJCV_MAX_NEGATIVES_PER_CLASS
+    assert tuple(config["ijcv_subsampled_classes"]) == IJCV_SUBSAMPLED_CLASSES
+
+
+def test_training_sample_config_is_usable_as_keyword_arguments() -> None:
+    import numpy as np
+
+    from training.sample_training_regions import GroundTruthObject, select_training_regions
+
+    config = _load(RECOGNITION_CONFIG)["training_samples"]
+    objects = [GroundTruthObject(np.array([0, 0, 10, 10]), "cat")]
+    proposals = np.array([[0, 0, 5, 10]], dtype=np.int32)
+    training_set = select_training_regions(
+        objects,
+        proposals,
+        "cat",
+        include_difficult=config["include_difficult_positives"],
+        exclude_difficult_from_negatives=config["exclude_difficult_from_negatives"],
+        overlap_low=config["negative_overlap_low"],
+        overlap_high=config["negative_overlap_high"],
+        duplicate_overlap=config["negative_duplicate_overlap"],
+    )
+    assert training_set.num_positives == 1
+    assert training_set.num_negatives == 1
+
+
+def test_every_package_imports_standalone() -> None:
+    """Regression guard: `import detection` used to fail on a circular import.
+
+    detection.bbox needs selective_search.region while selective_search.proposals
+    needs detection.bbox, so a module-level import made whichever package was
+    imported second see a partially-initialised module.
+    """
+    import importlib
+
+    for package in (
+        "detection",
+        "evaluation",
+        "recognition",
+        "segmentation",
+        "selective_search",
+        "training",
+        "visualization",
+    ):
+        importlib.import_module(package)

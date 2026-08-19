@@ -17,7 +17,9 @@ These are the object-recognition descriptors of ICCV 2011 Section 4; they are
       -> spatial pyramid (C*V,)                 1x1+2x2+3x3+4x4    [Phase 9]
       -> 3 families concatenated (360,000,)     IJCV 2013 total
 
-Phase 10 (histogram-intersection-kernel SVM) is not implemented yet.
+      -> HIK SVM, one per class                 decision_function  [Phase 10]
+
+Hard-negative mining and retraining (Phase 11) are not implemented yet.
 """
 
 from __future__ import annotations
@@ -48,6 +50,17 @@ from recognition.dense_sift import (
     normalize_sift_descriptors,
 )
 
+from recognition.hik_svm import (
+    DEFAULT_C,
+    HIKSVMModel,
+    histogram_intersection,
+    histogram_intersection_matrix,
+    load_model,
+    save_model,
+    spatial_kernel_weights,
+    train_hik_svm,
+    train_one_vs_rest,
+)
 from recognition.spatial_pyramid import (
     DESCRIPTOR_FAMILY_ORDER,
     ICCV2011_PYRAMID,
@@ -75,7 +88,9 @@ from recognition.vocabulary import (
 
 __all__ = [
     "BOW_NORMALIZATIONS",
+    "DEFAULT_C",
     "DESCRIPTOR_FAMILY_ORDER",
+    "HIKSVMModel",
     "ICCV2011_PYRAMID",
     "IJCV2013_PYRAMID",
     "LAZEBNIK_PYRAMID",
@@ -94,9 +109,16 @@ __all__ = [
     "concatenate_families",
     "encode_bow",
     "encode_spatial_bow",
+    "histogram_intersection",
+    "histogram_intersection_matrix",
+    "load_model",
     "load_vocabulary",
     "sample_descriptors",
+    "save_model",
     "save_vocabulary",
+    "spatial_kernel_weights",
+    "train_hik_svm",
+    "train_one_vs_rest",
     "total_feature_dimension",
     "DESCRIPTOR_TYPES",
     "DenseDescriptorSet",

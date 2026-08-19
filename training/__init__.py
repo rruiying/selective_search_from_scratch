@@ -4,6 +4,8 @@ Implemented so far:
 
     training.build_vocabulary   Phase 8 -- k-means visual vocabulary + checkpoint
 
-Not implemented yet: sample_training_regions, train_svm, hard_negative_mining,
-retrain_svm, trainer.
+    training.sample_training_regions  Phase 10 -- positives / initial negatives
+    training.train_svm                Phase 10 -- initial one-vs-rest HIK SVMs
+
+Not implemented yet: hard_negative_mining, retrain_svm, trainer.
 """

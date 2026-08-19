@@ -22,6 +22,7 @@ every stage::
         -> per-proposal local descriptors (K_i, 128 / 384)   [--descriptors]
         -> visual words (K_i,) -> bag-of-words (V,)          [--descriptors]
         -> spatial pyramid pooling -> (C*V,)                 [--descriptors]
+        -> HIK SVM decision scores                           [--descriptors]
 
 Later phases (histograms, similarities, hierarchical grouping, proposals,
 recognition) will be added as further stages of this same demo; the heavy
@@ -51,6 +52,7 @@ from selective_search.color_hist import attach_color_histograms
 from selective_search.color_space import convert_color_space, num_channels
 from selective_search.hierarchical_grouping import group_regions
 from recognition.bow import encode_bow
+from recognition.hik_svm import spatial_kernel_weights, train_hik_svm
 from recognition.spatial_pyramid import IJCV2013_PYRAMID, encode_spatial_bow
 from recognition.color_sift import extract_proposal_descriptors
 from recognition.vocabulary import build_vocabulary, sample_descriptors
@@ -370,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     # ---- Phase 7: local descriptors inside the top-ranked proposal ----
     if args.descriptors and len(proposals):
         descriptor_start = time.perf_counter()
+        rng_demo = np.random.default_rng(0)
         best = proposals[0]
         crop = image[best.bbox.y1 : best.bbox.y2, best.bbox.x1 : best.bbox.x2]
         print()
@@ -440,6 +443,38 @@ def main(argv: list[str] | None = None) -> int:
                 "paper feature     : 3 families x 30 cells x 4000 words = "
                 "360,000 (IJCV 2013)"
             )
+
+            # ---- Phase 10: a toy HIK SVM over these spatial features ----
+            # Two artificial classes split by the top/bottom half of the crop,
+            # purely to show the shapes; no VOC annotations are involved.
+            half = per_cell.shape[0] // 2
+            toy_features = np.vstack(
+                [
+                    np.repeat(per_cell[:half][None, :, :], 4, axis=0).reshape(4, -1),
+                    np.repeat(per_cell[half:][None, :, :], 4, axis=0).reshape(4, -1),
+                ]
+            ).astype(np.float32)
+            toy_features += rng_demo.random(toy_features.shape).astype(np.float32) * 0.01
+            toy_labels = np.array([1, 1, 1, 1, -1, -1, -1, -1], dtype=np.int32)
+            weights = spatial_kernel_weights(
+                pyramid, vocabulary.size
+            )[: toy_features.shape[1]]
+            svm = train_hik_svm(
+                toy_features, toy_labels, "toy-class", kernel_weights=weights
+            )
+            scores = svm.decision_function(toy_features)
+            print()
+            print("=== HIK SVM (toy classes, not VOC) ===")
+            print("kernel            : histogram intersection, spatially weighted")
+            print(f"training features : {toy_features.shape}")
+            print(f"positives/negatives: {int((toy_labels == 1).sum())}/"
+                  f"{int((toy_labels == -1).sum())}")
+            print(f"gram matrix       : ({toy_features.shape[0]}, {toy_features.shape[0]})")
+            print(f"support vectors   : {svm.num_support_vectors}")
+            print(f"decision scores   : {scores.shape} "
+                  f"pos mean={scores[:4].mean():+.3f} neg mean={scores[4:].mean():+.3f}")
+            print("note              : classifier margin (higher = better), NOT the")
+            print("                    Phase 6 proposal priority (lower = better)")
         descriptor_seconds = time.perf_counter() - descriptor_start
     else:
         descriptor_seconds = 0.0

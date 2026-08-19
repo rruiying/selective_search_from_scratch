@@ -37,10 +37,12 @@ scalar per-box quantities).  ``M = 0`` is legal throughout.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from selective_search.region import BBox
+if TYPE_CHECKING:  # pragma: no cover - import cycle guard, see note below
+    from selective_search.region import BBox
 
 __all__ = [
     "BOX_DTYPE",
@@ -98,11 +100,20 @@ def validate_boxes(boxes: np.ndarray, *, name: str = "boxes") -> np.ndarray:
     return array.astype(BOX_DTYPE, copy=False)
 
 
-def boxes_from_bboxes(bboxes: Iterable[BBox]) -> np.ndarray:
+def boxes_from_bboxes(bboxes: Iterable["BBox"]) -> np.ndarray:
     """Stack :class:`~selective_search.region.BBox` objects into an ``(M, 4)`` array.
 
     This is the representation change at the end of Selective Search: per-region
     objects become one dense array of candidate windows.
+
+    IMPLEMENTATION NOTE:
+        ``BBox`` is imported lazily rather than at module level.
+        ``selective_search.proposals`` imports this module and
+        ``selective_search.region`` lives in the same package, so a module-level
+        import makes ``import detection`` fail with a partially-initialised
+        module depending on which package is imported first. Keeping the import
+        inside the two functions that construct/consume ``BBox`` breaks the cycle
+        without changing any behaviour.
     """
     boxes = [bbox.as_array() for bbox in bboxes]
     if not boxes:
@@ -110,8 +121,10 @@ def boxes_from_bboxes(bboxes: Iterable[BBox]) -> np.ndarray:
     return np.stack(boxes).astype(BOX_DTYPE, copy=False)
 
 
-def bboxes_from_boxes(boxes: np.ndarray) -> list[BBox]:
+def bboxes_from_boxes(boxes: np.ndarray) -> list["BBox"]:
     """Inverse of :func:`boxes_from_bboxes`."""
+    from selective_search.region import BBox
+
     array = validate_boxes(boxes)
     return [BBox(int(x1), int(y1), int(x2), int(y2)) for x1, y1, x2, y2 in array.tolist()]
 

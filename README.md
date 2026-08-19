@@ -40,7 +40,8 @@ Image
 | 7. Local recognition descriptors | `recognition/dense_sift.py`, `recognition/color_sift.py` | implemented + tested |
 | 8. Visual vocabulary + bag-of-words | `recognition/vocabulary.py`, `recognition/bow.py`, `training/build_vocabulary.py` | implemented + tested |
 | 9. Spatial pyramid | `recognition/spatial_pyramid.py` | implemented + tested |
-| 10. HIK SVM, training, detection, evaluation | everything else | not started |
+| 10. HIK SVM + initial training | `recognition/hik_svm.py`, `training/sample_training_regions.py`, `training/train_svm.py`, `evaluation/iou.py` | implemented + tested |
+| 11+. Hard-negative mining, detection, VOC evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -483,3 +484,53 @@ SIFT, OpponentSIFT, RGB-SIFT. Each family keeps its own vocabulary and word ids.
 
 **Cost** `O(K·L + C·V)` — one vectorised cell lookup per level plus a single
 `bincount`. No `(K, C, V)` array is ever built.
+
+### Phase 10 — histogram-intersection kernel and the initial SVMs
+
+    spatial feature (C·V,)
+      -> K(x,y) = Σ_i w_i · min(x_i, y_i)     weighted histogram intersection
+      -> one-vs-rest SVM per class
+      -> decision_function(X) -> (N,)          class margin
+
+**Kernel** — ICCV 2011 §4: *"a Support Vector Machine with a histogram
+intersection kernel"* (IJCV 2013 names Shogun). **Spatial weights**: TPAMI 2010
+eq. (20) combines the pyramid cells as separately weighted features — *"1/4 for
+each quarter"*, *"weight of 1"* for the whole region. Phase 9 stores the feature
+unweighted precisely so this stage applies them; the per-cell weights are
+expanded to a per-dimension vector, which is exactly `Σ_cells w_c·HIK(x_c, y_c)`
+in one pass (tested both ways). Concatenating the three descriptor families and
+taking one HIK equals summing the per-family HIKs, since `min` is element-wise.
+
+**Delegated to scikit-learn:** only the dual QP, via `SVC(kernel="precomputed")`.
+The kernel is computed here and never swapped for a linear/RBF/χ² substitute. The
+fitted estimator is not kept — support vectors, dual coefficients and the
+intercept are extracted, so the checkpoint is a plain `.npz` (arrays + JSON, no
+pickle) and `decision_function` evaluates `Σ_s α_s K(x, sv_s) + b` itself.
+
+**Training samples** (ICCV 2011 §4, verbatim): positives are *"all ground truth
+object windows"*; initial negatives are proposals with *"an overlap of 20% to 50%
+with a positive example, unless they have more than 70% overlap with another
+negative"*. Overlap is the PASCAL criterion (IoU), now implemented once in
+`evaluation/iou.py`. Two ambiguities are documented rather than papered over:
+the band endpoints are treated as **inclusive** (">70%" is strict), and the
+**maximum** overlap over positives is thresholded — read literally, a window at
+0.3 on one object and 0.7 on another would qualify as a negative, which is
+plainly not intended. IJCV 2013 adds a cap ICCV lacks: *"we randomly drop half of
+the negatives for the classes car, cat, dog and person"* to stay under 20,000.
+VOC's `difficult` flag is unmentioned by both papers; the documented default
+excludes difficult instances from positives *and* vetoes proposals sitting on
+them, so they cannot become false negatives.
+
+**Not implemented, deliberately:** the *fast approximate* test-time classification
+of Maji, Berg & Malik that both papers use — `decision_function` computes the
+**exact** expansion, and the code says so rather than claiming equivalence.
+
+**Score ≠ priority.** `Proposal.priority` (Phase 6) is the Selective Search
+ranking key `RND·i`, lower is better, no classifier involved.
+`HIKSVMModel.decision_function` is a class margin, higher is better. A test pins
+the distinction.
+
+**Cost** — HIK pair `O(D)`, matrix `O(N·M·D)` (no inner-product shortcut exists),
+training `O(N²·D)` for the Gram matrix plus the dual solve. That expense is the
+papers' whole argument: ~2,000 selective-search windows instead of ~100,000
+sliding-window locations is what makes a kernel this heavy affordable.
