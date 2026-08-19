@@ -40,7 +40,12 @@ import numpy as np
 
 from detection.bbox import validate_boxes
 
-__all__ = ["unique_box_indices", "remove_duplicate_boxes"]
+__all__ = [
+    "unique_box_indices",
+    "remove_duplicate_boxes",
+    "suppress_duplicate_detections",
+    "DETECTION_OVERLAP_THRESHOLD",
+]
 
 
 def unique_box_indices(boxes: np.ndarray) -> np.ndarray:
@@ -105,3 +110,96 @@ def remove_duplicate_boxes(boxes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     array = validate_boxes(boxes)
     kept_indices = unique_box_indices(array)
     return array[kept_indices], kept_indices
+
+
+# ----------------------------------------------------------------------
+# Phase 11: suppression of duplicate *detections* (a different operation)
+# ----------------------------------------------------------------------
+
+DETECTION_OVERLAP_THRESHOLD = 0.30
+"""Overlap above which a lower-scoring detection is a near-duplicate.
+
+ICCV 2011 / IJCV 2013, Section 4: "The windows are sorted by classifier score
+while windows which have more than 30% overlap with a higher scoring window are
+considered near-duplicates and are removed."
+"""
+
+
+def suppress_duplicate_detections(
+    boxes: np.ndarray,
+    scores: np.ndarray,
+    *,
+    overlap_threshold: float = DETECTION_OVERLAP_THRESHOLD,
+) -> np.ndarray:
+    """Greedy suppression of lower-scoring detections that overlap a better one.
+
+    Reference
+    ---------
+    van de Sande et al., ICCV 2011, Section 4, restated verbatim in Uijlings et
+    al., IJCV 2013, Section 4::
+
+        "For the test set, the final model is applied to all locations generated
+         by our selective search.  The windows are sorted by classifier score
+         while windows which have more than 30% overlap with a higher scoring
+         window are considered near-duplicates and are removed."
+
+    So: sort by classifier score descending, walk the list, and drop any window
+    whose IoU with an already-kept (higher-scoring) window **exceeds** 0.30.
+
+    IMPLEMENTATION NOTE (not the same as :func:`remove_duplicate_boxes`):
+        Phase 6's duplicate removal drops *exactly identical* proposal boxes,
+        keeps the first in ranking order, and involves no classifier at all.
+        This one compares *overlap* against a threshold and needs a score per
+        box.  They are separate operations on separate inputs and are kept as
+        separate functions.
+
+    IMPLEMENTATION NOTE (threshold inclusivity):
+        "more than 30% overlap" is unambiguous: a detection at exactly 0.30 IoU
+        is **kept**; suppression needs a strictly greater overlap.
+
+    Parameters
+    ----------
+    boxes : numpy.ndarray
+        Shape ``(N, 4)``, internal ``[x1, y1, x2, y2)`` convention.
+    scores : numpy.ndarray
+        Shape ``(N,)`` classifier scores; **higher is better**.  These are SVM
+        margins, not probabilities, and no threshold is applied to them here --
+        the papers keep the full ranked list.
+    overlap_threshold : float
+        The paper's 0.30.
+
+    Returns
+    -------
+    numpy.ndarray
+        Shape ``(K,)``, int64: indices of the surviving detections, ordered by
+        descending score.  ``boxes[kept]`` and ``scores[kept]`` stay aligned.
+
+    Complexity
+    ----------
+    ``O(N log N)`` to sort plus ``O(N * K)`` overlap tests, ``K`` being the number
+    of survivors.
+    """
+    from evaluation.iou import iou
+
+    box_array = validate_boxes(boxes)
+    score_array = np.asarray(scores, dtype=np.float64).reshape(-1)
+    if score_array.shape[0] != box_array.shape[0]:
+        raise ValueError(
+            f"{box_array.shape[0]} boxes but {score_array.shape[0]} scores"
+        )
+    if not 0.0 <= overlap_threshold <= 1.0:
+        raise ValueError(f"overlap_threshold must lie in [0, 1], got {overlap_threshold}")
+    if box_array.shape[0] == 0:
+        return np.zeros((0,), dtype=np.int64)
+
+    # Descending score; ties resolved by the lower index so the result is
+    # deterministic (the papers do not discuss ties).
+    order = np.lexsort((np.arange(score_array.shape[0]), -score_array))
+    kept: list[int] = []
+    for index in order.tolist():
+        if kept:
+            overlaps = iou(box_array[index], box_array[kept])
+            if float(overlaps.max()) > overlap_threshold:
+                continue
+        kept.append(index)
+    return np.asarray(kept, dtype=np.int64)

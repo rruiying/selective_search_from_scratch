@@ -50,6 +50,7 @@ from recognition.dense_sift import (
     normalize_sift_descriptors,
 )
 
+from recognition.fast_hik import FAST_HIK_MODES, AdditiveHIKClassifier
 from recognition.hik_svm import (
     DEFAULT_C,
     HIKSVMModel,
@@ -88,7 +89,9 @@ from recognition.vocabulary import (
 
 __all__ = [
     "BOW_NORMALIZATIONS",
+    "AdditiveHIKClassifier",
     "DEFAULT_C",
+    "FAST_HIK_MODES",
     "DESCRIPTOR_FAMILY_ORDER",
     "HIKSVMModel",
     "ICCV2011_PYRAMID",

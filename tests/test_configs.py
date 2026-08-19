@@ -447,3 +447,41 @@ def test_every_package_imports_standalone() -> None:
         "visualization",
     ):
         importlib.import_module(package)
+
+
+# ----------------------------------------------------------------------
+# Phase 11: mining and detection configuration
+# ----------------------------------------------------------------------
+
+TRAIN_VOC07_CONFIG = CONFIG_DIR / "train_voc07.yaml"
+
+
+def test_mining_config_matches_the_paper_rules() -> None:
+    """ICCV 2011 §4: one highest-scoring location per negative image; the papers
+    report convergence "in only two iterations"."""
+    from training.retrain_svm import PAPER_MINING_ROUNDS
+
+    config = _load(TRAIN_VOC07_CONFIG)["hard_negative_mining"]
+    assert config["rounds"] == PAPER_MINING_ROUNDS == 2
+    assert config["max_negatives_per_image"] == 1
+    assert config["min_score"] is None  # the papers impose no score condition
+    assert config["retrain_from_scratch"] is True
+
+
+def test_detection_config_matches_the_paper_rules() -> None:
+    """ICCV 2011 §4: all locations, sorted by score, >30% overlap suppressed."""
+    from detection.duplicate_removal import DETECTION_OVERLAP_THRESHOLD
+
+    config = _load(TRAIN_VOC07_CONFIG)["detection"]
+    assert config["max_proposals"] is None  # "applied to all locations"
+    assert config["suppression_overlap"] == DETECTION_OVERLAP_THRESHOLD == 0.30
+    assert config["suppression_per_class"] is True
+    assert config["min_score"] is None  # margins, not probabilities
+
+
+def test_detection_inference_mode_is_a_known_backend() -> None:
+    from recognition.fast_hik import FAST_HIK_MODES
+
+    config = _load(TRAIN_VOC07_CONFIG)["detection"]
+    assert config["inference"] in ("exact", "additive_exact", *FAST_HIK_MODES)
+    assert config["approximate_bins"] >= 2

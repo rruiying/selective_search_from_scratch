@@ -23,6 +23,7 @@ every stage::
         -> visual words (K_i,) -> bag-of-words (V,)          [--descriptors]
         -> spatial pyramid pooling -> (C*V,)                 [--descriptors]
         -> HIK SVM decision scores                           [--descriptors]
+        -> detections after per-class duplicate suppression  [--descriptors]
 
 Later phases (histograms, similarities, hierarchical grouping, proposals,
 recognition) will be added as further stages of this same demo; the heavy
@@ -53,6 +54,7 @@ from selective_search.color_space import convert_color_space, num_channels
 from selective_search.hierarchical_grouping import group_regions
 from recognition.bow import encode_bow
 from recognition.hik_svm import spatial_kernel_weights, train_hik_svm
+from detection.detector import detect_class
 from recognition.spatial_pyramid import IJCV2013_PYRAMID, encode_spatial_bow
 from recognition.color_sift import extract_proposal_descriptors
 from recognition.vocabulary import build_vocabulary, sample_descriptors
@@ -164,6 +166,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--descriptor-step", type=int, default=4, help="Dense sampling stride (paper: 1)"
+    )
+    parser.add_argument(
+        "--detect-proposals",
+        type=int,
+        default=12,
+        help="Proposals to score in the toy detection demo (the paper scores all)",
     )
     parser.add_argument(
         "--demo-vocabulary-size",
@@ -447,18 +455,18 @@ def main(argv: list[str] | None = None) -> int:
             # ---- Phase 10: a toy HIK SVM over these spatial features ----
             # Two artificial classes split by the top/bottom half of the crop,
             # purely to show the shapes; no VOC annotations are involved.
-            half = per_cell.shape[0] // 2
+            # Two artificial classes at the full feature width: one prefers the
+            # crop's own word distribution, the other a shuffled one.
+            shuffled = per_cell[:, rng_demo.permutation(vocabulary.size)]
             toy_features = np.vstack(
                 [
-                    np.repeat(per_cell[:half][None, :, :], 4, axis=0).reshape(4, -1),
-                    np.repeat(per_cell[half:][None, :, :], 4, axis=0).reshape(4, -1),
+                    np.repeat(spatial[None, :], 4, axis=0),
+                    np.repeat(shuffled.reshape(1, -1), 4, axis=0),
                 ]
             ).astype(np.float32)
             toy_features += rng_demo.random(toy_features.shape).astype(np.float32) * 0.01
             toy_labels = np.array([1, 1, 1, 1, -1, -1, -1, -1], dtype=np.int32)
-            weights = spatial_kernel_weights(
-                pyramid, vocabulary.size
-            )[: toy_features.shape[1]]
+            weights = spatial_kernel_weights(pyramid, vocabulary.size)
             svm = train_hik_svm(
                 toy_features, toy_labels, "toy-class", kernel_weights=weights
             )
@@ -475,6 +483,46 @@ def main(argv: list[str] | None = None) -> int:
                   f"pos mean={scores[:4].mean():+.3f} neg mean={scores[4:].mean():+.3f}")
             print("note              : classifier margin (higher = better), NOT the")
             print("                    Phase 6 proposal priority (lower = better)")
+
+            # ---- Phase 11: score every proposal and suppress duplicates ----
+            # The toy model above is meaningless as a class detector; this shows
+            # the shapes and the suppression step, not a real detection result.
+            evaluated = proposals.top_k(args.detect_proposals)
+            encoded = []
+            for candidate in evaluated:
+                local_descriptors = extract_proposal_descriptors(
+                    image, candidate.bbox, "sift", step=args.descriptor_step
+                )
+                encoded.append(
+                    encode_spatial_bow(
+                        vocabulary.assign(local_descriptors.descriptors),
+                        local_descriptors.positions,
+                        candidate.bbox.width,
+                        candidate.bbox.height,
+                        vocabulary.size,
+                        pyramid,
+                    )
+                )
+            proposal_features = np.stack(encoded)
+            raw_detections = detect_class(
+                proposal_features, evaluated.boxes, svm, suppress=False
+            )
+            final_detections = detect_class(
+                proposal_features,
+                evaluated.boxes,
+                svm,
+                priorities=evaluated.priorities,
+            )
+            print()
+            print("=== Detections (toy model) ===")
+            print(f"proposals total   : {len(proposals)}")
+            print(f"proposals scored  : {len(evaluated)} (paper scores all)")
+            print(f"features          : {proposal_features.shape}")
+            print(f"score range       : {raw_detections.scores.min():+.3f} .. "
+                  f"{raw_detections.scores.max():+.3f}")
+            print(f"pre-suppression   : {len(raw_detections)}")
+            print(f"post-suppression  : {len(final_detections)} "
+                  f"(IoU > 0.30 with a higher-scoring window removed)")
         descriptor_seconds = time.perf_counter() - descriptor_start
     else:
         descriptor_seconds = 0.0
