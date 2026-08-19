@@ -82,3 +82,61 @@ def test_pipeline_config_deviates_only_where_documented() -> None:
         assert "[NOT IN PAPER]" in text
     if config["felzenszwalb"]["color_handling"] == "single_graph":
         assert "single_graph" in text and "[REF]" in text
+
+
+# ----------------------------------------------------------------------
+# Phase 3: configs/selective_search.yaml
+# ----------------------------------------------------------------------
+
+SELECTIVE_SEARCH_CONFIG = CONFIG_DIR / "selective_search.yaml"
+
+
+def test_selective_search_config_matches_the_paper_constants() -> None:
+    """IJCV 2013 Sec. 3.2 fixes 25 colour bins, 8 orientations, 10 bins, sigma = 1."""
+    from selective_search.color_hist import COLOR_HISTOGRAM_BINS
+    from selective_search.texture_hist import (
+        TEXTURE_BINS_PER_ORIENTATION,
+        TEXTURE_ORIENTATIONS,
+        TEXTURE_SIGMA,
+    )
+
+    config = _load(SELECTIVE_SEARCH_CONFIG)
+    assert config["color_hist"]["bins"] == COLOR_HISTOGRAM_BINS == 25
+    assert config["texture"]["orientations"] == TEXTURE_ORIENTATIONS == 8
+    assert config["texture"]["bins_per_orientation"] == TEXTURE_BINS_PER_ORIENTATION == 10
+    assert config["texture"]["sigma"] == TEXTURE_SIGMA == 1.0
+
+
+def test_selective_search_config_names_a_supported_colour_space() -> None:
+    from selective_search.color_space import COLOR_SPACES
+
+    config = _load(SELECTIVE_SEARCH_CONFIG)
+    assert config["color_space"] in COLOR_SPACES
+
+
+def test_selective_search_config_descriptor_dimensions() -> None:
+    """The configured parameters must give the paper's n = 75 and n = 240."""
+    from selective_search.color_hist import color_histogram_dimension
+    from selective_search.color_space import num_channels
+    from selective_search.texture_hist import texture_histogram_dimension
+
+    config = _load(SELECTIVE_SEARCH_CONFIG)
+    channels = num_channels(config["color_space"])
+    assert channels == 3  # the default space is a three-channel one
+    assert color_histogram_dimension(channels, config["color_hist"]["bins"]) == 75
+    assert (
+        texture_histogram_dimension(
+            channels,
+            config["texture"]["orientations"],
+            config["texture"]["bins_per_orientation"],
+        )
+        == 240
+    )
+
+
+def test_project_decisions_are_marked_in_the_config_file() -> None:
+    """Every non-paper choice in the Phase 3 config carries a provenance tag."""
+    text = SELECTIVE_SEARCH_CONFIG.read_text(encoding="utf-8")
+    assert "[PAPER]" in text
+    assert "[PROJECT]" in text
+    assert "orientation_span_degrees" in text

@@ -1,5 +1,25 @@
+# Selective Search configuration.
+#
+# Provenance tags, one per field:
+#   [PAPER]   fixed by Uijlings et al., IJCV 2013 (or van de Sande et al., ICCV 2011)
+#   [REF]     fixed by the authors' released code, SelectiveSearchCodeIJCV
+#   [PROJECT] a decision made here because no source specifies it
+#
+# Fields tagged [PAPER] are values the papers state outright; they are exposed
+# so experiments can vary them, not because they are free parameters.
+
 initial_segmentation:
   config: configs/segmentation.yaml
+
+# Active colour space for BOTH the initial segmentation and the grouping.
+# [PAPER] IJCV 2013 Sec. 3.2: "we always use a single colour space throughout the
+# algorithm, meaning that both the initial grouping algorithm of [13] and our
+# subsequent grouping algorithm are performed in this colour space".
+# The paper's eight spaces are RGB, I, Lab, rgI, HSV, rgb, C, H; C is not
+# implemented (see selective_search/color_space.py). Sweeping the list is the
+# Phase 5 diversification strategy, not a Phase 3 concern.
+# [PROJECT] which single space to use by default.
+color_space: rgb
 
 similarity:
   color: true
@@ -7,8 +27,23 @@ similarity:
   size: true
   fill: true
 
+color_hist:
+  # [PAPER] IJCV 2013 Sec. 3.2: "one-dimensional colour histograms for each
+  # colour channel using 25 bins" -> n = 75 for three channels.
+  bins: 25
+
 texture:
-  orientation_bins: 8
+  # [PAPER] IJCV 2013 Sec. 3.2: "Gaussian derivatives in eight orientations
+  # using sigma = 1 for each colour channel".
+  orientations: 8
+  sigma: 1.0
+  # [PAPER] "For each orientation for each colour channel we extract a histogram
+  # using a bin size of 10" -> 8 * 10 * 3 = 240 dimensions.
+  bins_per_orientation: 10
+  # [PROJECT] The paper does not give the angles. 360 degrees over 8 orientations
+  # = 45 degree steps, matching anigauss's phi (documented in degrees); responses
+  # are signed, so phi and phi+180 are not duplicates. 180 is an ablation.
+  orientation_span_degrees: 360
 
 proposal:
   remove_duplicates: true

@@ -16,6 +16,7 @@ every stage::
         -> union-find merging
         -> label map (H, W) with R regions          [back to a dense array]
         -> R Region records + sparse adjacency graph  [array -> objects + graph]
+        -> per-region colour (75-d) and texture (240-d) histograms
 
 Later phases (histograms, similarities, hierarchical grouping, proposals,
 recognition) will be added as further stages of this same demo; the heavy
@@ -41,7 +42,10 @@ import yaml
 
 from segmentation.felzenszwalb import segment_image
 from selective_search.adjacency import build_adjacency, num_adjacency_edges
+from selective_search.color_hist import attach_color_histograms
+from selective_search.color_space import convert_color_space, num_channels
 from selective_search.region import build_regions
+from selective_search.texture_hist import attach_texture_histograms
 
 logger = logging.getLogger("main")
 
@@ -117,6 +121,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--show-regions", type=int, default=5, help="How many regions to list"
+    )
+    parser.add_argument(
+        "--color-space",
+        default="rgb",
+        help="Active colour space for the Phase 3 descriptors (see COLOR_SPACES)",
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable the shape-trace log")
     return parser
@@ -203,18 +212,46 @@ def main(argv: list[str] | None = None) -> int:
         f"Neighbours/region : min={int(neighbour_counts.min())} "
         f"mean={neighbour_counts.mean():.1f} max={int(neighbour_counts.max())}"
     )
+
+    # ---- Phase 3: per-region colour and texture descriptors ----
+    feature_start = time.perf_counter()
+    color_image = convert_color_space(image, args.color_space)
+    attach_color_histograms(regions, color_image, result.label_map)
+    attach_texture_histograms(regions, color_image, result.label_map)
+    feature_seconds = time.perf_counter() - feature_start
+
+    channels = num_channels(args.color_space)
+    first = next(iter(regions.values()))
+    assert first.color_hist is not None and first.texture_hist is not None
+    print(
+        f"Colour space      : {args.color_space} -> {color_image.shape} "
+        f"({channels} channel{'s' if channels > 1 else ''})"
+    )
+    print(f"Colour descriptor : {first.color_hist.shape} per region (D_color)")
+    print(f"Texture descriptor: {first.texture_hist.shape} per region (D_texture)")
+
     print()
     print(f"=== First {min(args.show_regions, len(regions))} regions ===")
-    print(f"{'id':>6} {'size':>8} {'bbox [x1,y1,x2,y2)':>26} {'neighbours':>11}")
+    header = f"{'id':>6} {'size':>8} {'bbox [x1,y1,x2,y2)':>26} {'nbrs':>5}"
+    print(f"{header} {'colour':>16} {'texture':>16}")
     for region in list(regions.values())[: args.show_regions]:
         box = region.bbox.as_tuple()
-        print(f"{region.id:6d} {region.size:8d} {str(box):>26} {len(adjacency[region.id]):11d}")
+        color_hist = region.color_hist
+        texture_hist = region.texture_hist
+        assert color_hist is not None and texture_hist is not None
+        color_summary = f"{color_hist.shape[0]}d sum={color_hist.sum():.3f}"
+        texture_summary = f"{texture_hist.shape[0]}d sum={texture_hist.sum():.3f}"
+        print(
+            f"{region.id:6d} {region.size:8d} {str(box):>26} "
+            f"{len(adjacency[region.id]):5d} {color_summary:>16} {texture_summary:>16}"
+        )
 
     print()
     print("=== Timing (s) ===")
     for stage, seconds in result.timings.items():
         print(f"{stage:<18}: {seconds:.3f}")
     print(f"{'regions+rag':<18}: {region_seconds:.3f}")
+    print(f"{'descriptors':<18}: {feature_seconds:.3f}")
 
     if args.save_visualization is not None:
         from visualization.segmentation import (

@@ -33,7 +33,8 @@ Image
 | --- | --- | --- |
 | 1. Graph-based initial segmentation | `segmentation/` | implemented + tested |
 | 2. Region representation + adjacency graph | `selective_search/region.py`, `selective_search/adjacency.py` | implemented + tested |
-| 3-10. Histograms, similarities, grouping, proposals, recognition, detection, evaluation | everything else | not started |
+| 3. Regional colour + texture descriptors | `selective_search/color_hist.py`, `texture_hist.py`, `color_space.py`, `histogram.py` | implemented + tested |
+| 4-10. Similarities, grouping, proposals, recognition, detection, evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -154,3 +155,51 @@ That same download also confirms the Phase 1 colour-handling conclusion outright
 the FH copy bundled with the Selective Search release is Felzenszwalb's
 `segment-image.h` verbatim (only `#include` quoting and `rand()`/`random()`
 differ), so Selective Search demonstrably ran the single-graph colour variant.
+
+### Phase 3 — regional colour and texture descriptors
+
+    RGB image (H, W, 3)
+      -> convert_color_space          -> (H, W, C) float32 on the [0, 255] scale
+      -> compute_color_histograms     -> R vectors of C*25   (75 for C=3)
+      -> oriented_gaussian_derivatives-> (H, W, C, 8) signed responses, sigma=1
+      -> compute_texture_histograms   -> R vectors of C*8*10 (240 for C=3)
+
+Both descriptors come from Uijlings et al., IJCV 2013, §3.2, quoted verbatim in
+the module docstrings: **25 bins per channel → n = 75** for colour, and
+**Gaussian derivatives in 8 orientations, 10 bins each → n = 240** for texture,
+both L1-normalised.
+
+Three distinctions the code is explicit about:
+
+* **This texture descriptor is not HOG.** The 8 orientations are 8 oriented
+  Gaussian-derivative *filters*; what gets binned into 10 bins is each filter's
+  *response value*, not an angle. So "8 orientations" means 8 response images per
+  channel — neither 8 bins of one histogram nor 8 independent derivatives.
+* **ICCV 2011 ≠ IJCV 2013.** van de Sande et al. use `S = S_size + S_texture`
+  with no colour histogram at all, and their texture "aggregate[s] the gradient
+  magnitude in 8 directions", i.e. 8×3 = **24** dimensions with no sub-histogram.
+  The 240-d descriptor here is the IJCV 2013 one; the two are not interchangeable.
+* **This is not SIFT.** The SIFT / OpponentSIFT / RGB-SIFT of IJCV 2013 §4 are
+  Phase 7 recognition descriptors over proposal windows, untouched here.
+
+**Merging (IJCV 2013 eq. 2).** `merge_histograms` implements
+`C_t = (|a| C_a + |b| C_b) / (|a| + |b|)`, which is *exact* here because every
+pixel contributes equal mass (C counts for colour, C·8 for texture) and the
+whole descriptor is L1-normalised — so Phase 5 never has to revisit pixels. Tests
+check the merged vector equals the histogram recomputed from the union's pixels.
+
+**Efficiency.** One `bincount` over all pixel×channel(×orientation) contributions,
+never a per-region image scan: `O(H·W·C)` for colour and `O(H·W·C·(r+8))` for
+texture — 0.23 s for both on a 600×512 photo with 255 regions.
+
+**Steerability.** The 8 oriented responses are computed from just two filterings
+as `cos φ·I_x + sin φ·I_y`. For first-order Gaussian derivatives that is exact
+(Freeman & Adelson, TPAMI 1991), and a test verifies it against explicitly
+rotated 2-D kernels — which also stands in for a reference comparison, since the
+authors' `BlobStructTextureHist.p` / `BlobStructColourHist.p` ship as obfuscated
+MATLAB P-files and `Image2ColourSpace` is absent from the release.
+
+**Colour spaces.** Seven of the paper's eight (`rgb`, `intensity`, `lab`, `rgi`,
+`hsv`, `normalized_rgb`, `hue`); `C` is omitted because IJCV 2013 defines it only
+by citation. All map to a fixed `[0, 255]` scale so histogram bin edges never
+depend on the image.
