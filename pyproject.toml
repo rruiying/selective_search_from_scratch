@@ -47,3 +47,10 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.mypy]
+# scikit-learn ships no type stubs and no py.typed marker; it is used only for
+# the k-means optimisation in recognition/vocabulary.py.
+[[tool.mypy.overrides]]
+module = ["sklearn.*"]
+ignore_missing_imports = true

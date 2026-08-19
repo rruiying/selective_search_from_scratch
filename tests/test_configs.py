@@ -281,3 +281,51 @@ def test_spatial_pyramid_config_reproduces_the_papers_feature_length() -> None:
     cells = sum(division**2 for division in config["divisions"])
     assert cells == 30
     assert 4000 * cells * 3 == 360_000
+
+
+# ----------------------------------------------------------------------
+# Phase 8: vocabulary and bag-of-words configuration
+# ----------------------------------------------------------------------
+
+
+def test_vocabulary_config_matches_the_paper_protocol() -> None:
+    """ICCV 2011: 4,096 words. TPAMI 2010: k-means over 200,000 sampled descriptors."""
+    from recognition.vocabulary import (
+        CLUSTERING_METHODS,
+        ICCV2011_VOCABULARY_SIZE,
+        VOCABULARY_SAMPLE_SIZE,
+    )
+
+    config = _load(RECOGNITION_CONFIG)["vocabulary"]
+    assert config["size"] == ICCV2011_VOCABULARY_SIZE == 4096
+    assert config["max_descriptors"] == VOCABULARY_SAMPLE_SIZE == 200_000
+    assert config["method"] in CLUSTERING_METHODS
+    assert isinstance(config["seed"], int)
+
+
+def test_bag_of_words_config_matches_the_paper() -> None:
+    """TPAMI 2010: hard assignment, feature vector normalised to sum to 1."""
+    from recognition.bow import BOW_NORMALIZATIONS
+
+    config = _load(RECOGNITION_CONFIG)["bag_of_words"]
+    assert config["normalize"] == "l1"
+    assert config["normalize"] in BOW_NORMALIZATIONS
+    assert config["assignment"] == "hard"
+
+
+def test_vocabulary_config_is_usable_as_keyword_arguments() -> None:
+    import numpy as np
+
+    from recognition.vocabulary import build_vocabulary
+
+    config = _load(RECOGNITION_CONFIG)["vocabulary"]
+    descriptors = np.random.default_rng(0).random((40, 5)).astype(np.float32)
+    vocabulary = build_vocabulary(
+        descriptors,
+        size=8,  # the configured 4096 needs 4096+ descriptors; the rest is as configured
+        descriptor_type="sift",
+        method=config["method"],
+        seed=config["seed"],
+        n_init=config["n_init"],
+    )
+    assert vocabulary.size == 8

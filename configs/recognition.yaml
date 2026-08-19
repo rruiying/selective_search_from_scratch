@@ -56,8 +56,34 @@ descriptors:
 
 # --- Phases 8-10, not implemented yet ---------------------------------------
 vocabulary:
-  # [PAPER-SS] ICCV 2011 uses 4,096 visual words; IJCV 2013 uses 4,000.
+  # [PAPER-SS] ICCV 2011 Sec. 4: "a visual codebook of size 4,096".
+  # IJCV 2013 Sec. 4 uses 4,000, matching TPAMI 2010.
   size: 4096
+
+  # [PAPER-COLOR] TPAMI 2010 Sec. IV: "The visual codebook is constructed by
+  # applying k-means clustering to 200,000 randomly sampled descriptors from the
+  # set of images available for training."
+  method: kmeans
+  max_descriptors: 200000
+
+  # [IMPLEMENTATION] the paper does not state the initialisation, restarts or
+  # whether exact or mini-batch k-means was used; these are passed explicitly so
+  # nothing depends on a scikit-learn version default.
+  n_init: 3
+  seed: 0
+
+  # [IMPLEMENTATION] rows per chunk during assignment; affects memory only, never
+  # the resulting word ids.
+  chunk_size: 4096
+
+bag_of_words:
+  # [PAPER-COLOR] TPAMI 2010 Sec. IV: "To be independent of the total number of
+  # descriptors in an image, the feature vector is normalized to sum to 1."
+  normalize: l1
+
+  # [PAPER-COLOR] "A descriptor is assigned to the codebook element which is
+  # closest in Euclidian space" -- hard assignment, no soft/kernel codebook.
+  assignment: hard
 
 spatial_pyramid:
   # [PAPER-SS] IJCV 2013 Sec. 4: "a spatial pyramid with 4 levels using a 1x1,

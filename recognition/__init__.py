@@ -9,8 +9,12 @@
 These are the object-recognition descriptors of ICCV 2011 Section 4; they are
 *not* the regional texture histogram used for grouping in Phase 3.
 
-Phases 8-10 (visual vocabulary, bag-of-words, spatial pyramid, HIK SVM) are not
-implemented yet.
+    descriptors (K, D)
+      -> visual vocabulary (V, D)               k-means codebook   [Phase 8]
+      -> word ids (K,)                          hard assignment
+      -> bag-of-words (V,)                      L1-normalised
+
+Phases 9-10 (spatial pyramid, HIK SVM) are not implemented yet.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from recognition.color_sift import (
     to_intensity,
     to_opponent,
 )
+from recognition.bow import BOW_NORMALIZATIONS, bow_histogram, encode_bow
 from recognition.dense_sift import (
     SIFT_CLIP_VALUE,
     SIFT_DESCRIPTOR_DIMENSION,
@@ -40,8 +45,34 @@ from recognition.dense_sift import (
     normalize_sift_descriptors,
 )
 
+from recognition.vocabulary import (
+    CLUSTERING_METHODS,
+    ICCV2011_VOCABULARY_SIZE,
+    IJCV2013_VOCABULARY_SIZE,
+    VOCABULARY_SAMPLE_SIZE,
+    VisualVocabulary,
+    assign_words,
+    build_vocabulary,
+    load_vocabulary,
+    sample_descriptors,
+    save_vocabulary,
+)
+
 __all__ = [
+    "BOW_NORMALIZATIONS",
+    "CLUSTERING_METHODS",
     "COLOR_SIFT_DIMENSION",
+    "ICCV2011_VOCABULARY_SIZE",
+    "IJCV2013_VOCABULARY_SIZE",
+    "VOCABULARY_SAMPLE_SIZE",
+    "VisualVocabulary",
+    "assign_words",
+    "bow_histogram",
+    "build_vocabulary",
+    "encode_bow",
+    "load_vocabulary",
+    "sample_descriptors",
+    "save_vocabulary",
     "DESCRIPTOR_TYPES",
     "DenseDescriptorSet",
     "OPPONENT_MATRIX",

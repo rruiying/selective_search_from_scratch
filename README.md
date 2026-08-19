@@ -38,7 +38,8 @@ Image
 | 5. Hierarchical grouping | `selective_search/hierarchical_grouping.py` | implemented + tested |
 | 6. Object proposals | `selective_search/proposals.py`, `detection/bbox.py`, `detection/duplicate_removal.py` | implemented + tested |
 | 7. Local recognition descriptors | `recognition/dense_sift.py`, `recognition/color_sift.py` | implemented + tested |
-| 8-10. Vocabulary, BoW, SPM, SVM, detection, evaluation | everything else | not started |
+| 8. Visual vocabulary + bag-of-words | `recognition/vocabulary.py`, `recognition/bow.py`, `training/build_vocabulary.py` | implemented + tested |
+| 9-10. Spatial pyramid, SVM, detection, evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -390,3 +391,51 @@ unconditional normalisation amplified that noise into a full-magnitude unit
 vector. Fixed on both sides — eq. (11) is now evaluated as three explicit
 expressions, and raw descriptors below a documented `min_norm` are emitted as
 zeros.
+
+### Phase 8 — visual vocabulary and bag-of-words
+
+    descriptors (K, D)          K varies per proposal          [Phase 7]
+      -> vocabulary (V, D)      k-means codebook, trained offline
+      -> word ids (K,)          hard, Euclidean-nearest centre
+      -> BoW (V,)               L1-normalised
+
+This is where `K` disappears: a proposal of any size becomes one fixed-length
+vector.
+
+**Sources.** The SS papers give the size — ICCV 2011 §4 "a visual codebook of
+size 4,096", IJCV 2013 §4 "4,000" — and defer the rest to the software of
+van de Sande et al. That software's protocol is documented in TPAMI 2010 §IV,
+which settles four questions in one paragraph: *"A descriptor is assigned to the
+codebook element which is closest in Euclidian space. To be independent of the
+total number of descriptors in an image, the feature vector is normalized to sum
+to 1. The visual codebook is constructed by applying k-means clustering to
+200,000 randomly sampled descriptors from the set of images available for
+training."* So: **k-means**, **200,000 sampled descriptors**, **hard Euclidean
+assignment**, **L1 normalisation** — none of it guessed. Cross-check: IJCV's
+stated 360,000-d feature = 3 descriptor types × 4,000 words × 30 pyramid cells.
+
+**One codebook per descriptor type.** SIFT is 128-d and the colour SIFTs 384-d, so
+sharing is impossible; every vocabulary records its `descriptor_type` and rejects
+descriptors of the wrong width with an explicit error.
+
+**Delegated to scikit-learn:** the k-means optimisation only (`KMeans` /
+`MiniBatchKMeans`), always with explicit `random_state` and `n_init` so nothing
+depends on a version default. The sampling protocol, assignment rule, histogram
+and normalisation are implemented here.
+
+**Sampling** is single-pass reservoir sampling, so a VOC-scale descriptor stream
+never has to fit in memory; a fixed seed makes the draw exactly reproducible.
+
+**Assignment** uses `‖d−c‖² = ‖d‖² + ‖c‖² − 2d·c` with `‖d‖²` dropped (constant
+per row), chunked to keep temporaries at `O(chunk × V)` rather than `O(K × V)` —
+no `(K, V, D)` tensor. Ties go to the **lowest centre index** (documented; the
+sources are silent).
+
+**Checkpoints** are plain `.npz` — centres plus a small JSON metadata blob, no
+pickled estimator — and load with `allow_pickle=False`.
+
+**Cost:** training is dominated by k-means; assignment is `O(K·V·D)` and is the
+expensive part of encoding — the `O(K+V)` histogram does *not* remove it.
+
+    python -m training.build_vocabulary --image-dir data/raw/images \
+        --descriptor sift --size 4096 --output checkpoints/vocabularies/sift.npz

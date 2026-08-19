@@ -20,6 +20,7 @@ every stage::
         -> greedy hierarchical grouping -> 2*N0-1 regions, one root
         -> ranked, deduplicated object proposals -> boxes (M, 4)
         -> per-proposal local descriptors (K_i, 128 / 384)   [--descriptors]
+        -> visual words (K_i,) -> bag-of-words (V,)          [--descriptors]
 
 Later phases (histograms, similarities, hierarchical grouping, proposals,
 recognition) will be added as further stages of this same demo; the heavy
@@ -48,7 +49,9 @@ from selective_search.adjacency import build_adjacency, num_adjacency_edges
 from selective_search.color_hist import attach_color_histograms
 from selective_search.color_space import convert_color_space, num_channels
 from selective_search.hierarchical_grouping import group_regions
+from recognition.bow import encode_bow
 from recognition.color_sift import extract_proposal_descriptors
+from recognition.vocabulary import build_vocabulary, sample_descriptors
 from selective_search.proposals import generate_proposals
 from selective_search.region import build_regions
 from selective_search.similarity import SimilarityStrategy
@@ -157,6 +160,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--descriptor-step", type=int, default=4, help="Dense sampling stride (paper: 1)"
+    )
+    parser.add_argument(
+        "--demo-vocabulary-size",
+        type=int,
+        default=64,
+        help="Words in the throwaway demo codebook (the paper uses 4096, trained offline)",
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable the shape-trace log")
     return parser
@@ -375,6 +384,33 @@ def main(argv: list[str] | None = None) -> int:
                 f"{descriptor_type:>14} {local.num_descriptors:7d} {local.dimension:5d} "
                 f"{str(local.descriptors.shape):>16} {str(local.positions.shape):>12}"
             )
+
+        # ---- Phase 8: descriptors -> visual words -> bag-of-words ----
+        # A demo-sized codebook trained on this one crop; a real vocabulary is
+        # built offline over the training set by training/build_vocabulary.py.
+        local = extract_proposal_descriptors(
+            image, best.bbox, "sift", step=args.descriptor_step
+        )
+        if local.num_descriptors >= args.demo_vocabulary_size:
+            training = sample_descriptors(
+                [local.descriptors], max_descriptors=5000, seed=0
+            )
+            vocabulary = build_vocabulary(
+                training,
+                size=args.demo_vocabulary_size,
+                descriptor_type="sift",
+                method="minibatch_kmeans",
+                seed=0,
+            )
+            word_ids = vocabulary.assign(local.descriptors)
+            histogram = encode_bow(local.descriptors, vocabulary)
+            print()
+            print("=== Bag of visual words (demo codebook, not the paper's 4096) ===")
+            print(f"descriptors       : {local.descriptors.shape}")
+            print(f"vocabulary        : {vocabulary.centers.shape}")
+            print(f"word ids          : {word_ids.shape} in [0, {vocabulary.size})")
+            print(f"bow histogram     : {histogram.shape}  sum={histogram.sum():.6f}")
+            print(f"non-empty words   : {int(np.count_nonzero(histogram))}/{vocabulary.size}")
         descriptor_seconds = time.perf_counter() - descriptor_start
     else:
         descriptor_seconds = 0.0
