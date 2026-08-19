@@ -18,6 +18,7 @@ every stage::
         -> R Region records + sparse adjacency graph  [array -> objects + graph]
         -> per-region colour (75-d) and texture (240-d) histograms
         -> greedy hierarchical grouping -> 2*N0-1 regions, one root
+        -> ranked, deduplicated object proposals -> boxes (M, 4)
 
 Later phases (histograms, similarities, hierarchical grouping, proposals,
 recognition) will be added as further stages of this same demo; the heavy
@@ -46,6 +47,7 @@ from selective_search.adjacency import build_adjacency, num_adjacency_edges
 from selective_search.color_hist import attach_color_histograms
 from selective_search.color_space import convert_color_space, num_channels
 from selective_search.hierarchical_grouping import group_regions
+from selective_search.proposals import generate_proposals
 from selective_search.region import build_regions
 from selective_search.similarity import SimilarityStrategy
 from selective_search.texture_hist import attach_texture_histograms
@@ -137,6 +139,15 @@ def build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help=f"Disable the {term} similarity term (IJCV 2013 eq. (6))",
         )
+    parser.add_argument(
+        "--top-k", type=int, default=10, help="How many top-ranked proposals to list/draw"
+    )
+    parser.add_argument(
+        "--min-box-size",
+        type=int,
+        default=None,
+        help="Drop proposals narrower/shorter than this (reference default: 20)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable the shape-trace log")
     return parser
 
@@ -295,6 +306,45 @@ def main(argv: list[str] | None = None) -> int:
             f"-> {last_merge.new_id} (s={last_merge.similarity:.4f})"
         )
 
+
+    # ---- Phase 6: hierarchy regions -> ranked, deduplicated proposals ----
+    proposal_start = time.perf_counter()
+    proposal_config = similarity_config.get("proposal", {})
+    raw = generate_proposals(
+        {args.color_space + f"_k{params['k']:g}": hierarchy},
+        seed=int(proposal_config.get("seed", 0)),
+        min_box_size=args.min_box_size
+        if args.min_box_size is not None
+        else int(proposal_config.get("min_box_size", 0)),
+        remove_duplicates=False,
+    )
+    proposals = generate_proposals(
+        {args.color_space + f"_k{params['k']:g}": hierarchy},
+        seed=int(proposal_config.get("seed", 0)),
+        min_box_size=args.min_box_size
+        if args.min_box_size is not None
+        else int(proposal_config.get("min_box_size", 0)),
+        remove_duplicates=bool(proposal_config.get("remove_duplicates", True)),
+    )
+    proposal_seconds = time.perf_counter() - proposal_start
+
+    print()
+    print("=== Proposals ===")
+    print(f"Hierarchy regions : {hierarchy.num_generated_regions}")
+    print(f"Raw proposals     : {len(raw)} (after min-size filter)")
+    print(f"Unique proposals  : {len(proposals)}")
+    print(f"Proposal boxes    : {proposals.boxes.shape} {proposals.boxes.dtype}")
+    print("Ranking           : v = RND * i, ascending (lower is better)")
+    print()
+    print(f"=== Top {min(args.top_k, len(proposals))} proposals ===")
+    print(f"{'rank':>5} {'bbox [x1,y1,x2,y2)':>26} {'priority':>10} {'i':>5} {'source':>8}")
+    for rank, proposal in enumerate(proposals.top_k(args.top_k), start=1):
+        source = "initial" if proposal.is_initial_region else "merge"
+        print(
+            f"{rank:5d} {str(proposal.bbox.as_tuple()):>26} {proposal.priority:10.4f} "
+            f"{proposal.hierarchy_position:5d} {source:>8}"
+        )
+
     print()
     print("=== Timing (s) ===")
     for stage, seconds in result.timings.items():
@@ -302,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'regions+rag':<18}: {region_seconds:.3f}")
     print(f"{'descriptors':<18}: {feature_seconds:.3f}")
     print(f"{'grouping':<18}: {grouping_seconds:.3f}")
+    print(f"{'proposals':<18}: {proposal_seconds:.3f}")
 
     if args.save_visualization is not None:
         from visualization.segmentation import (
@@ -318,10 +369,17 @@ def main(argv: list[str] | None = None) -> int:
             draw_segmentation_boundaries(image, result.label_map),
             destination.with_name(f"{destination.stem}_boundaries{destination.suffix}"),
         )
+        from visualization.proposals import draw_boxes
+
+        proposal_path = save_image(
+            draw_boxes(image, proposals.top_k(args.top_k).boxes),
+            destination.with_name(f"{destination.stem}_proposals{destination.suffix}"),
+        )
         print()
         print("=== Visualisation ===")
         print(f"regions           : {regions_path}")
         print(f"boundaries        : {overlay_path}")
+        print(f"top-{args.top_k} proposals   : {proposal_path}")
 
     return 0
 

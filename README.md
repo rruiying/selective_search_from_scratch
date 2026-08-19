@@ -36,7 +36,8 @@ Image
 | 3. Regional colour + texture descriptors | `selective_search/color_hist.py`, `texture_hist.py`, `color_space.py`, `histogram.py` | implemented + tested |
 | 4. Region-pair similarities | `selective_search/similarity.py` | implemented + tested |
 | 5. Hierarchical grouping | `selective_search/hierarchical_grouping.py` | implemented + tested |
-| 6-10. Proposals, recognition, detection, evaluation | everything else | not started |
+| 6. Object proposals | `selective_search/proposals.py`, `detection/bbox.py`, `detection/duplicate_removal.py` | implemented + tested |
+| 7-10. Recognition, detection, evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -291,3 +292,51 @@ similarities. Overall `O(P·D + P log P)` where `P = E + Σ_t deg(t)` is the num
 of pair similarities ever computed — not bounded by `E`, and `O(R²)` in the worst
 case, since merging grows degrees. On a 600×512 photo: 255 initial regions, 634
 RAG edges, 254 merges, 509 regions, 20 ms.
+
+### Phase 6 — object proposals (end of the core generator)
+
+    GroupingResult (Phase 5)
+      -> Proposal objects       all 2·N0−1 hierarchy regions, bbox + provenance
+      -> combined               concatenation across strategies
+      -> ranked                 v = RND · i, ascending          (IJCV §3.3)
+      -> min-size filter        width and height ≥ 20 px        (reference only)
+      -> exact-duplicate removal                                (BoxRemoveDuplicates.m)
+      -> boxes (M, 4) int32
+
+**Candidates:** every hierarchy region. Algorithm 1 ends with "Extract object
+location boxes L from *all regions in R*"; ICCV 2011 §3.1 says "all segments
+throughout the hierarchy (*including initial segments*)". The reference does both
+explicitly — merged boxes `boxes{i}(numBlobs+1:end,:)` plus "% Also save the
+initial boxes". Both the **whole-image root** and the **initial regions** are
+kept, with dedicated tests.
+
+**Ranking is a priority, not a score — lower is better.** `v = RND × i` with
+`i = 1` at the top of the hierarchy (the root), initial regions all sharing the
+worst `i`. The reference builds the same thing: `priority = (nMerged:-1:1)'`, the
+initial regions at `nMerged+1`, then `priority .* rand(...)` and `sort(...,
+'ascend')`. `ProposalSet` therefore exposes `.priorities`, not `.scores` —
+calling it a score would invite exactly the wrong comparison, and no classifier
+exists until Phase 9. The randomness is always seeded here (the paper's `RND` is
+not), so runs are reproducible.
+
+**Duplicates ≠ NMS.** `BoxRemoveDuplicates.m` is `unique(boxes, 'rows', 'first')`:
+*exact* coordinate equality, keeping the first — which, because ranking happens
+first, is the best-ranked copy. Overlapping-but-distinct windows are all kept; a
+98%-IoU pair survives intact (tested). Score-based suppression belongs to the
+detector.
+
+**Box convention.** `detection/bbox.py` is the array-level layer, same
+`[x1, y1, x2, y2)` convention as Phase 2, with explicit `to_voc`/`from_voc` for
+VOC's 1-based inclusive boxes — internal `[0,0,1,1)` ↔ VOC `[1,1,1,1]`, both one
+pixel, round-trip tested.
+
+**Diversification.** IJCV Table 4's Fast (2 colour spaces × 2 k × 2 similarity
+subsets = 8) and Quality (5 × 4 × 4 = 80) live in
+`configs/selective_search.yaml`; `diversification_grid()` and
+`parse_similarity_terms("C+T+S+F")` are the typed interface, and a config test
+asserts the 1/8/80 counts. **Running** the grid is not implemented — this module
+consumes hierarchies that already exist.
+
+**Cost** — `O(R_total)` to collect, `O(R_total log R_total)` to rank, `O(M)` to
+filter, `O(M)` expected to deduplicate by hashing four coordinates. No `O(M²)`
+comparison anywhere.

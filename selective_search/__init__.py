@@ -15,7 +15,11 @@ Implemented so far::
     Regions + RAG        -> hierarchy: 2*N0-1 regions, N0-1 merges       [Phase 5]
                             (IJCV 2013 Algorithm 1)
 
-Phase 6 (region proposals) is not implemented yet.
+    Hierarchies          -> ranked, deduplicated proposals -> (M, 4)     [Phase 6]
+                            (IJCV 2013 Sec. 3.3)
+
+This completes the core Selective Search proposal generator; the recognition
+pipeline (Phases 7-10) is not implemented yet.
 """
 
 from __future__ import annotations
@@ -44,6 +48,17 @@ from selective_search.histogram import (
     l1_normalize_rows,
     merge_histograms,
     region_code_map,
+)
+from selective_search.proposals import (
+    DiversificationSetting,
+    Proposal,
+    ProposalSet,
+    combine_proposal_sets,
+    diversification_grid,
+    generate_proposals,
+    parse_similarity_terms,
+    proposals_from_hierarchy,
+    rank_proposals,
 )
 from selective_search.region import BBox, Region, bbox_union, build_regions, validate_label_map
 from selective_search.similarity import (
@@ -80,6 +95,9 @@ __all__ = [
     "COLOR_SPACES",
     "GroupingResult",
     "MergeRecord",
+    "Proposal",
+    "ProposalSet",
+    "DiversificationSetting",
     "Region",
     "SimilarityStrategy",
     "TEXTURE_BINS_PER_ORIENTATION",
@@ -93,9 +111,12 @@ __all__ = [
     "build_regions",
     "color_histogram_dimension",
     "color_similarity",
+    "combine_proposal_sets",
     "compute_color_histograms",
     "compute_texture_histograms",
     "convert_color_space",
+    "diversification_grid",
+    "generate_proposals",
     "group_regions",
     "fill_similarity",
     "histogram_intersection",
@@ -104,6 +125,9 @@ __all__ = [
     "merge_regions",
     "num_adjacency_edges",
     "num_channels",
+    "parse_similarity_terms",
+    "proposals_from_hierarchy",
+    "rank_proposals",
     "oriented_gaussian_derivatives",
     "region_code_map",
     "similarity",

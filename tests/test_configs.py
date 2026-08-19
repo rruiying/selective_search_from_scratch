@@ -175,3 +175,46 @@ def test_similarity_config_default_is_the_papers_full_combination() -> None:
     config = _load(SELECTIVE_SEARCH_CONFIG)["similarity"]
     assert config["paper"] == "ijcv2013"
     assert all(config[term] for term in ("color", "texture", "size", "fill"))
+
+
+# ----------------------------------------------------------------------
+# Phase 6: proposal and diversification configuration
+# ----------------------------------------------------------------------
+
+
+def test_proposal_config_fields() -> None:
+    config = _load(SELECTIVE_SEARCH_CONFIG)["proposal"]
+    assert isinstance(config["remove_duplicates"], bool)
+    assert config["min_box_size"] >= 0
+    assert isinstance(config["seed"], int)
+    # The reference's VOC protocol filters boxes narrower/shorter than 20 px.
+    assert config["min_box_size"] == 20
+
+
+def test_diversification_config_matches_paper_table_4() -> None:
+    """IJCV 2013 Table 4: 1, 8 and 80 variants for Single, Fast and Quality."""
+    from selective_search.color_space import COLOR_SPACES
+    from selective_search.proposals import diversification_grid, parse_similarity_terms
+
+    config = _load(SELECTIVE_SEARCH_CONFIG)["diversification"]
+    expected_counts = {"single": 1, "fast": 8, "quality": 80}
+    for name, expected in expected_counts.items():
+        setting = config[name]
+        assert all(space in COLOR_SPACES for space in setting["color_spaces"])
+        grid = diversification_grid(
+            setting["color_spaces"],
+            [float(k) for k in setting["ks"]],
+            [parse_similarity_terms(spec) for spec in setting["similarities"]],
+        )
+        assert len(grid) == expected, f"{name} should have {expected} variants"
+
+
+def test_diversification_similarity_shorthands_are_parseable() -> None:
+    from selective_search.proposals import parse_similarity_terms
+
+    config = _load(SELECTIVE_SEARCH_CONFIG)["diversification"]
+    for setting in config.values():
+        for spec in setting["similarities"]:
+            strategy = parse_similarity_terms(spec)
+            assert strategy.active_terms
+    assert parse_similarity_terms("C+T+S+F").active_terms == ("color", "texture", "size", "fill")

@@ -59,4 +59,37 @@ texture:
   orientation_span_degrees: 360
 
 proposal:
+  # [REF] Dependencies/BoxRemoveDuplicates.m -- exact identical boxes only, keeping
+  # the first (highest-ranked) copy. This is NOT non-maximum suppression.
   remove_duplicates: true
+
+  # [REF] demoPascal2007.m: `minBoxWidth = 20` -- "After segmentation, filter out
+  # boxes which have a width/height smaller than minBoxWidth (default = 20
+  # pixels)". Applied after ranking, before duplicate removal. Not in the paper
+  # text. Set 0 to disable.
+  min_box_size: 20
+
+  # [PROJECT] IJCV 2013 Sec. 3.3 ranks by v = RND * i with an unseeded RND; we
+  # seed it so a run is reproducible.
+  seed: 0
+
+diversification:
+  # [PAPER] IJCV 2013 Table 4, cross-checked against demoPascal2007.m: the grid is
+  # colour spaces x segmentation k x similarity subsets, giving 8 and 80 variants.
+  # Similarity subsets use the paper's initials: C=colour, T=texture, S=size, F=fill.
+  # NOTE: running this grid (one segmentation + grouping per setting) is NOT
+  # implemented yet; Phase 6 only provides the typed interface
+  # (selective_search.proposals.diversification_grid) and consumes hierarchies
+  # that already exist.
+  single:
+    color_spaces: [hsv]
+    ks: [100]
+    similarities: ["C+T+S+F"]
+  fast:
+    color_spaces: [hsv, lab]
+    ks: [50, 100]
+    similarities: ["C+T+S+F", "T+S+F"]
+  quality:
+    color_spaces: [hsv, lab, rgi, hue, intensity]
+    ks: [50, 100, 150, 300]
+    similarities: ["C+T+S+F", "T+S+F", "F", "S"]
