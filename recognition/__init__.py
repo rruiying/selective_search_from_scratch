@@ -14,7 +14,10 @@ These are the object-recognition descriptors of ICCV 2011 Section 4; they are
       -> word ids (K,)                          hard assignment
       -> bag-of-words (V,)                      L1-normalised
 
-Phases 9-10 (spatial pyramid, HIK SVM) are not implemented yet.
+      -> spatial pyramid (C*V,)                 1x1+2x2+3x3+4x4    [Phase 9]
+      -> 3 families concatenated (360,000,)     IJCV 2013 total
+
+Phase 10 (histogram-intersection-kernel SVM) is not implemented yet.
 """
 
 from __future__ import annotations
@@ -45,6 +48,18 @@ from recognition.dense_sift import (
     normalize_sift_descriptors,
 )
 
+from recognition.spatial_pyramid import (
+    DESCRIPTOR_FAMILY_ORDER,
+    ICCV2011_PYRAMID,
+    IJCV2013_PYRAMID,
+    LAZEBNIK_PYRAMID,
+    SpatialLevel,
+    SpatialPyramid,
+    assign_cells,
+    concatenate_families,
+    encode_spatial_bow,
+    total_feature_dimension,
+)
 from recognition.vocabulary import (
     CLUSTERING_METHODS,
     ICCV2011_VOCABULARY_SIZE,
@@ -60,19 +75,29 @@ from recognition.vocabulary import (
 
 __all__ = [
     "BOW_NORMALIZATIONS",
+    "DESCRIPTOR_FAMILY_ORDER",
+    "ICCV2011_PYRAMID",
+    "IJCV2013_PYRAMID",
+    "LAZEBNIK_PYRAMID",
+    "SpatialLevel",
+    "SpatialPyramid",
     "CLUSTERING_METHODS",
     "COLOR_SIFT_DIMENSION",
     "ICCV2011_VOCABULARY_SIZE",
     "IJCV2013_VOCABULARY_SIZE",
     "VOCABULARY_SAMPLE_SIZE",
     "VisualVocabulary",
+    "assign_cells",
     "assign_words",
     "bow_histogram",
     "build_vocabulary",
+    "concatenate_families",
     "encode_bow",
+    "encode_spatial_bow",
     "load_vocabulary",
     "sample_descriptors",
     "save_vocabulary",
+    "total_feature_dimension",
     "DESCRIPTOR_TYPES",
     "DenseDescriptorSet",
     "OPPONENT_MATRIX",

@@ -39,7 +39,8 @@ Image
 | 6. Object proposals | `selective_search/proposals.py`, `detection/bbox.py`, `detection/duplicate_removal.py` | implemented + tested |
 | 7. Local recognition descriptors | `recognition/dense_sift.py`, `recognition/color_sift.py` | implemented + tested |
 | 8. Visual vocabulary + bag-of-words | `recognition/vocabulary.py`, `recognition/bow.py`, `training/build_vocabulary.py` | implemented + tested |
-| 9-10. Spatial pyramid, SVM, detection, evaluation | everything else | not started |
+| 9. Spatial pyramid | `recognition/spatial_pyramid.py` | implemented + tested |
+| 10. HIK SVM, training, detection, evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -439,3 +440,46 @@ expensive part of encoding — the `O(K+V)` histogram does *not* remove it.
 
     python -m training.build_vocabulary --image-dir data/raw/images \
         --descriptor sift --size 4096 --output checkpoints/vocabularies/sift.npz
+
+### Phase 9 — spatial pyramid
+
+Global bag-of-words says *what* was seen but not *where*: shuffle the descriptors
+across a proposal and the vector is unchanged. The pyramid subdivides the crop,
+histograms each cell, and concatenates.
+
+    word ids (K,) + positions (K, 2) + crop (W, H)
+      -> cell index per descriptor per level  (K, L)
+      -> per-cell histograms                  (C, V)   each L1-normalised
+      -> flatten                              (C·V,)
+
+**The layout is not Lazebnik's.** IJCV 2013 §4 states it outright — *"a spatial
+pyramid with 4 levels using a 1x1, 2x2, 3x3. and 4x4 division. This gives a total
+feature vector length of 360,000"* — so **C = 1+4+9+16 = 30**, against Lazebnik's
+1×1+2×2+4×4 = 21. Both papers cite Lazebnik (CVPR 2006) but call their own
+division *"finer"*. `LAZEBNIK_PYRAMID` exists only for contrast.
+
+**360,000 checks out against the paper's own number:** 3 descriptor families ×
+4,000 words × 30 cells. ICCV 2011 states 4,096 words and *"4 levels"* but **not**
+the divisions; assuming IJCV's layout gives 3 × 4,096 × 30 = 368,640, and that
+figure is labelled an inference wherever it appears.
+
+**Normalisation, and where the weights go.** TPAMI 2010 §IV normalises each
+extracted feature vector to sum to 1 — applied here **per cell**. Its eq. (20)
+then combines the cells as separate features *inside the kernel*, with weights
+*"1/4 for each quarter"* and *"weight of 1"* for the whole image. So the level
+weights are **not** baked into the vector; they are exposed as
+`SpatialPyramid.cell_weights` for Phase 10. Baking them in would silently change
+what the kernel computes.
+
+**Boundaries** are half-open, like every box in this repo: a descriptor exactly on
+a vertical split goes to the cell on its *right*, on a horizontal split to the
+cell *below*. Each descriptor lands in exactly one cell per level — none lost,
+none double-counted (the levels overlap by design; the cells within a level do
+not).
+
+**Order** (a documented project convention, no source fixes it): levels
+coarse-to-fine, row-major within a level; families in the order ICCV lists them —
+SIFT, OpponentSIFT, RGB-SIFT. Each family keeps its own vocabulary and word ids.
+
+**Cost** `O(K·L + C·V)` — one vectorised cell lookup per level plus a single
+`bincount`. No `(K, C, V)` array is ever built.

@@ -21,6 +21,7 @@ every stage::
         -> ranked, deduplicated object proposals -> boxes (M, 4)
         -> per-proposal local descriptors (K_i, 128 / 384)   [--descriptors]
         -> visual words (K_i,) -> bag-of-words (V,)          [--descriptors]
+        -> spatial pyramid pooling -> (C*V,)                 [--descriptors]
 
 Later phases (histograms, similarities, hierarchical grouping, proposals,
 recognition) will be added as further stages of this same demo; the heavy
@@ -50,6 +51,7 @@ from selective_search.color_hist import attach_color_histograms
 from selective_search.color_space import convert_color_space, num_channels
 from selective_search.hierarchical_grouping import group_regions
 from recognition.bow import encode_bow
+from recognition.spatial_pyramid import IJCV2013_PYRAMID, encode_spatial_bow
 from recognition.color_sift import extract_proposal_descriptors
 from recognition.vocabulary import build_vocabulary, sample_descriptors
 from selective_search.proposals import generate_proposals
@@ -411,6 +413,33 @@ def main(argv: list[str] | None = None) -> int:
             print(f"word ids          : {word_ids.shape} in [0, {vocabulary.size})")
             print(f"bow histogram     : {histogram.shape}  sum={histogram.sum():.6f}")
             print(f"non-empty words   : {int(np.count_nonzero(histogram))}/{vocabulary.size}")
+
+            # ---- Phase 9: the same words, pooled over the spatial pyramid ----
+            pyramid = IJCV2013_PYRAMID
+            spatial = encode_spatial_bow(
+                word_ids,
+                local.positions,
+                best.bbox.width,
+                best.bbox.height,
+                vocabulary.size,
+                pyramid,
+            )
+            per_cell = spatial.reshape(pyramid.num_cells, vocabulary.size)
+            occupied = int(np.count_nonzero(per_cell.sum(axis=1)))
+            print()
+            print("=== Spatial pyramid ===")
+            print(f"layout            : {pyramid.describe()}")
+            print(f"global bow        : {histogram.shape}")
+            print(f"spatial feature   : {spatial.shape} (= {pyramid.num_cells} cells "
+                  f"x {vocabulary.size} words)")
+            print(f"non-empty cells   : {occupied}/{pyramid.num_cells}")
+            print(f"non-zero entries  : {int(np.count_nonzero(spatial))}/{spatial.size}")
+            print(f"per-cell sums     : min={per_cell.sum(axis=1).min():.3f} "
+                  f"max={per_cell.sum(axis=1).max():.3f} (each cell L1-normalised)")
+            print(
+                "paper feature     : 3 families x 30 cells x 4000 words = "
+                "360,000 (IJCV 2013)"
+            )
         descriptor_seconds = time.perf_counter() - descriptor_start
     else:
         descriptor_seconds = 0.0

@@ -89,8 +89,44 @@ spatial_pyramid:
   # [PAPER-SS] IJCV 2013 Sec. 4: "a spatial pyramid with 4 levels using a 1x1,
   # 2x2, 3x3. and 4x4 division" -> 1 + 4 + 9 + 16 = 30 cells, and
   # 4000 words x 30 cells x 3 descriptor types = 360,000, the stated total.
+  # NOTE: this is NOT Lazebnik's 1x1 + 2x2 + 4x4 (21 cells); both papers cite
+  # Lazebnik but describe their own division as "finer".
   levels: 4
   divisions: [1, 2, 3, 4]
+
+  # [PAPER-COLOR] TPAMI 2010 Sec. IV: every extracted feature vector "is
+  # normalized to sum to 1" -- applied per spatial cell here.
+  normalize: l1
+
+  # [PAPER-COLOR] TPAMI 2010 eq. (20) and the paragraph after it: the pyramid
+  # weights (1 for the whole region, 1/4 per quarter, i.e. 1/(rows*cols)) are
+  # applied when the KERNEL is formed, not inside the feature vector. Phase 10
+  # consumes SpatialPyramid.cell_weights; Phase 9 leaves the vector unweighted.
+  apply_cell_weights_in_feature: false
+
+  # [IMPLEMENTATION] flattening order: levels coarse-to-fine, row-major within a
+  # level (top-left -> top-right -> next row). No source fixes this.
+  cell_order: level_then_row_major
+
+# The two published recognition configurations, kept apart.
+published_configurations:
+  iccv2011:
+    # [PAPER-SS] ICCV 2011 Sec. 4: "a visual codebook of size 4,096 and a
+    # spatial pyramid with 4 levels". The divisions are NOT listed there.
+    vocabulary_size: 4096
+    # [IMPLEMENTATION] assumed identical to IJCV 2013's four-level division,
+    # since ICCV states the level count and calls its division "finer" than
+    # Lazebnik's; 3 x 4096 x 30 = 368,640 follows from that assumption.
+    divisions: [1, 2, 3, 4]
+    descriptor_types: [sift, opponentsift, rgbsift]
+  ijcv2013:
+    # [PAPER-SS] IJCV 2013 Sec. 4, fully stated: 4,000 words, 1x1/2x2/3x3/4x4,
+    # three descriptor families, "a total feature vector length of 360,000".
+    vocabulary_size: 4000
+    divisions: [1, 2, 3, 4]
+    # NOTE: IJCV 2013 uses "Extended OpponentSIFT [31]", which is defined in a
+    # UvA technical report that is not available here and is NOT implemented.
+    descriptor_types: [sift, opponentsift, rgbsift]
 
 classifier:
   # [PAPER-SS] ICCV 2011 Sec. 4: "a Support Vector Machine with a histogram

@@ -329,3 +329,42 @@ def test_vocabulary_config_is_usable_as_keyword_arguments() -> None:
         n_init=config["n_init"],
     )
     assert vocabulary.size == 8
+
+
+# ----------------------------------------------------------------------
+# Phase 9: spatial pyramid configuration
+# ----------------------------------------------------------------------
+
+
+def test_spatial_pyramid_config_matches_the_ijcv_layout() -> None:
+    """IJCV 2013 Sec. 4: 1x1, 2x2, 3x3, 4x4 -> 30 cells, normalised per cell."""
+    from recognition.spatial_pyramid import IJCV2013_PYRAMID
+
+    config = _load(RECOGNITION_CONFIG)["spatial_pyramid"]
+    assert config["divisions"] == [1, 2, 3, 4]
+    assert config["levels"] == len(config["divisions"]) == IJCV2013_PYRAMID.num_levels
+    assert sum(d**2 for d in config["divisions"]) == IJCV2013_PYRAMID.num_cells == 30
+    assert config["normalize"] == "l1"
+    # TPAMI 2010 eq. (20): weights belong to the kernel, not the feature vector.
+    assert config["apply_cell_weights_in_feature"] is False
+
+
+def test_published_configurations_reproduce_the_reported_dimensions() -> None:
+    """IJCV: 3 x 4,000 x 30 = 360,000 (stated). ICCV: 3 x 4,096 x 30 (inferred)."""
+    from recognition.spatial_pyramid import SpatialLevel, SpatialPyramid, total_feature_dimension
+
+    config = _load(RECOGNITION_CONFIG)["published_configurations"]
+    expected = {"ijcv2013": 360_000, "iccv2011": 368_640}
+    for name, setting in config.items():
+        pyramid = SpatialPyramid(tuple(SpatialLevel(d, d) for d in setting["divisions"]))
+        dimension = total_feature_dimension(
+            pyramid, setting["vocabulary_size"], len(setting["descriptor_types"])
+        )
+        assert dimension == expected[name], name
+
+
+def test_published_configurations_differ_in_vocabulary_size_only() -> None:
+    config = _load(RECOGNITION_CONFIG)["published_configurations"]
+    assert config["iccv2011"]["vocabulary_size"] == 4096
+    assert config["ijcv2013"]["vocabulary_size"] == 4000
+    assert config["iccv2011"]["divisions"] == config["ijcv2013"]["divisions"]
