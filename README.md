@@ -32,7 +32,8 @@ Image
 | Phase | Modules | Status |
 | --- | --- | --- |
 | 1. Graph-based initial segmentation | `segmentation/` | implemented + tested |
-| 2-10. Regions, grouping, proposals, recognition, detection, evaluation | everything else | not started |
+| 2. Region representation + adjacency graph | `selective_search/region.py`, `selective_search/adjacency.py` | implemented + tested |
+| 3-10. Histograms, similarities, grouping, proposals, recognition, detection, evaluation | everything else | not started |
 
 ### Phase 1 — Felzenszwalb & Huttenlocher (IJCV 2004)
 
@@ -112,3 +113,44 @@ every parameter explicitly.
 
     make test     # pytest -v tests
     make lint     # ruff check . && mypy segmentation
+
+### Phase 2 — region representation and the Region Adjacency Graph
+
+The pipeline changes data structure here, which is the point of the phase:
+
+    RGB image             (H, W, 3)  dense array
+      -> label map        (H, W)     dense array of integer labels     [Phase 1]
+      -> Region records   R entries  dict[int, Region]                 [Phase 2]
+       + adjacency graph  sparse     dict[int, set[int]]               [Phase 2]
+
+A `Region` holds `id`, `size`, `bbox`, and the two Phase 3 descriptor slots
+(`color_hist`, `texture_hist`, both `None` for now). It does **not** hold its
+pixels: `label_map == region.id` already answers that, and every quantity
+Selective Search needs is a summary of the pixel set, not the set itself.
+
+The RAG is a sparse dict of sets, never a dense `R x R` matrix — on a real photo
+at k=50/min=0 the graph has 8341 nodes and 15875 edges, where the matrix would
+have 69.6 million entries. (The reference code *does* allocate the dense matrix;
+it can afford to because it always runs with a minimum region size.)
+
+**Bounding-box convention:** `[x1, y1, x2, y2)` — lower bounds inclusive, upper
+bounds exclusive, zero-based, x = column. A single pixel at `x=4, y=7` is
+`[4, 7, 5, 8)`. VOC (1-based inclusive `[xmin, ymin, xmax, ymax]`) and the
+reference code (1-based inclusive `[rowBegin, colBegin, rowEnd, colEnd]`) differ
+and are converted at the boundary, never mixed in.
+
+**Adjacency neighbourhood: 4-connected.** Both Selective Search papers are silent
+on this (IJCV 2013 Algorithm 1 says only "foreach Neighbouring region pair"; the
+"4 and 8 neighbours" passage in §5.1.2 is about LBP texture descriptors, not
+adjacency). The authors' released code decides it: in
+`SelectiveSearchCodeIJCV/Dependencies/FelzenSegment/mexFelzenSegmentIndex.cpp`
+the neighbour matrix is filled from the pixel above and the pixel to the left
+only — no diagonal. Regions touching only at a corner are therefore not
+neighbours; `connectivity=8` exists for ablations. Note the deliberate asymmetry
+inherited from the reference: the Phase 1 *pixel* graph is 8-connected while
+*region* adjacency is 4-connected.
+
+That same download also confirms the Phase 1 colour-handling conclusion outright:
+the FH copy bundled with the Selective Search release is Felzenszwalb's
+`segment-image.h` verbatim (only `#include` quoting and `rand()`/`random()`
+differ), so Selective Search demonstrably ran the single-graph colour variant.

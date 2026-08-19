@@ -1,23 +1,25 @@
 """Single-image demo entry point.
 
-Phase 1 scope
--------------
-Right now this runs only the graph-based initial segmentation of
+Scope so far (Phases 1-2)
+-------------------------
+Graph-based initial segmentation --
 
     P. F. Felzenszwalb and D. P. Huttenlocher, "Efficient Graph-Based Image
     Segmentation", IJCV 59(2):167-181, 2004
 
-and prints the shape trace of every stage::
+-- followed by the Selective Search region layer, printing the shape trace of
+every stage::
 
     image (H, W, 3)
         -> smoothed image (H, W, 3)
-        -> pixel graph: H*W nodes, E edges
+        -> pixel graph: H*W nodes, E edges          [dense array -> edge list]
         -> union-find merging
-        -> label map (H, W) with R regions
+        -> label map (H, W) with R regions          [back to a dense array]
+        -> R Region records + sparse adjacency graph  [array -> objects + graph]
 
-Later phases (Selective Search grouping, proposals, recognition) will be added
-as additional stages of this same demo; the heavy pipelines stay in ``scripts/``
-and ``experiments/``.
+Later phases (histograms, similarities, hierarchical grouping, proposals,
+recognition) will be added as further stages of this same demo; the heavy
+pipelines stay in ``scripts/`` and ``experiments/``.
 
 Examples
 --------
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +40,8 @@ import numpy as np
 import yaml
 
 from segmentation.felzenszwalb import segment_image
+from selective_search.adjacency import build_adjacency, num_adjacency_edges
+from selective_search.region import build_regions
 
 logger = logging.getLogger("main")
 
@@ -102,6 +107,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Write a random-colour region image and a boundary overlay here",
+    )
+    parser.add_argument(
+        "--rag-connectivity",
+        type=int,
+        choices=(4, 8),
+        default=4,
+        help="Region-adjacency neighbourhood (4 = Selective Search reference behaviour)",
+    )
+    parser.add_argument(
+        "--show-regions", type=int, default=5, help="How many regions to list"
     )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable the shape-trace log")
     return parser
@@ -171,10 +186,35 @@ def main(argv: list[str] | None = None) -> int:
         f"Region sizes      : min={int(sizes.min())} "
         f"median={int(np.median(sizes))} max={int(sizes.max())} (pixels)"
     )
+    # ---- Phase 2: dense label map -> region records + sparse adjacency graph ----
+    region_start = time.perf_counter()
+    regions = build_regions(result.label_map)
+    adjacency = build_adjacency(result.label_map, connectivity=args.rag_connectivity)
+    region_seconds = time.perf_counter() - region_start
+    edge_count = num_adjacency_edges(adjacency)
+    neighbour_counts = np.array([len(n) for n in adjacency.values()], dtype=np.int64)
+
+    print(f"Regions           : {len(regions)} (dict[int, Region])")
+    print(
+        f"RAG               : {len(adjacency)} nodes, {edge_count} edges "
+        f"(sparse dict[int, set[int]], {args.rag_connectivity}-neighbourhood)"
+    )
+    print(
+        f"Neighbours/region : min={int(neighbour_counts.min())} "
+        f"mean={neighbour_counts.mean():.1f} max={int(neighbour_counts.max())}"
+    )
+    print()
+    print(f"=== First {min(args.show_regions, len(regions))} regions ===")
+    print(f"{'id':>6} {'size':>8} {'bbox [x1,y1,x2,y2)':>26} {'neighbours':>11}")
+    for region in list(regions.values())[: args.show_regions]:
+        box = region.bbox.as_tuple()
+        print(f"{region.id:6d} {region.size:8d} {str(box):>26} {len(adjacency[region.id]):11d}")
+
     print()
     print("=== Timing (s) ===")
     for stage, seconds in result.timings.items():
         print(f"{stage:<18}: {seconds:.3f}")
+    print(f"{'regions+rag':<18}: {region_seconds:.3f}")
 
     if args.save_visualization is not None:
         from visualization.segmentation import (
